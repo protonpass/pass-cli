@@ -17,6 +17,9 @@
  *
  */
 
+use pass_derive::sdk_export;
+
+#[sdk_export]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AddressId(pub(crate) String);
 display_for_basic!(AddressId);

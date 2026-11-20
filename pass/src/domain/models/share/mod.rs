@@ -32,6 +32,7 @@ use pass_derive::sdk_export;
 // feature notes). Kept as a re-export here so existing `models::share::ShareId` paths keep working.
 pub use proton_pass_types::ShareId;
 
+#[sdk_export]
 #[derive(Clone, Debug)]
 pub enum ShareType {
     Vault {
@@ -80,6 +81,7 @@ impl TargetType {
     }
 }
 
+#[sdk_export]
 #[derive(Clone, Debug)]
 pub struct ShareContent {
     pub content: Vec<u8>,
@@ -89,6 +91,7 @@ pub struct ShareContent {
 
 /// Bitmask flags attached to a share by the API (`Flags` field of the share response).
 /// Mirrors the server-side `ShareFlag` enum; only the flags this client acts upon are modelled.
+#[sdk_export]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShareFlag {
     /// The share is hidden from listings. Not acted upon by this client.
@@ -125,6 +128,7 @@ impl ShareFlag {
     }
 }
 
+#[sdk_export]
 #[derive(Clone, Debug)]
 pub struct Share {
     pub id: ShareId,
