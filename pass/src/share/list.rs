@@ -24,6 +24,7 @@ use crate::domain::{
 use crate::{PassClient, PassClientContext};
 use anyhow::{Context, Result};
 use muon::GET;
+use pass_derive::sdk_export;
 
 const TARGET_TYPE_VAULT: u8 = 1;
 const TARGET_TYPE_ITEM: u8 = 2;
@@ -116,7 +117,9 @@ fn share_response_to_share(value: ShareResponse, is_pat: bool) -> Result<Share> 
     })
 }
 
+#[sdk_export]
 impl<C: PassClientContext> PassClient<C> {
+    #[sdk_export]
     pub async fn list_shares(&self) -> Result<Vec<Share>> {
         match self.get_cached_shares().await {
             Some(s) => Ok(s),

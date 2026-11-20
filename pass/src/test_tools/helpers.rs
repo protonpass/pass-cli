@@ -77,6 +77,20 @@ pub const TEST_SHARE_KEY_ENCRYPTED: &str = "wV4D9Cy1x6t9568SAQdAQILzqjxAcyKkNsah
 pub const TEST_VAULT_ID: &str = "TEST_VAULT_ID";
 
 pub fn setup_vault_share(server: &ProtonAPI, share_id: &str) {
+    setup_vault_share_with_permission(server, share_id, true, PermissionFlag::Admin, "1");
+}
+
+pub fn setup_viewer_vault_share(server: &ProtonAPI, share_id: &str) {
+    setup_vault_share_with_permission(server, share_id, false, PermissionFlag::Read, "3");
+}
+
+fn setup_vault_share_with_permission(
+    server: &ProtonAPI,
+    share_id: &str,
+    owner: bool,
+    permission: PermissionFlag,
+    share_role_id: &str,
+) {
     let share_id_string = share_id.to_string();
     let share_response = crate::share::list::ShareResponse {
         share_id: share_id_string.to_string(),
@@ -84,9 +98,9 @@ pub fn setup_vault_share(server: &ProtonAPI, share_id: &str) {
         vault_id: TEST_VAULT_ID.to_string(),
         target_type: TargetType::Vault.value(),
         target_id: TEST_VAULT_ID.to_string(),
-        owner: true,
-        permission: PermissionFlag::Admin.value(),
-        share_role_id: "1".to_string(),
+        owner,
+        permission: permission.value(),
+        share_role_id: share_role_id.to_string(),
         content: None,
         content_key_rotation: None,
         content_format_version: None,

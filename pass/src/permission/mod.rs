@@ -86,6 +86,9 @@ pub enum PermissionAction {
     AcceptInvite,
     RejectInvite,
     ListInvites,
+    ManageShareInvites {
+        share_id: ShareId,
+    },
 }
 
 display_for_enum!(PermissionAction);
@@ -153,6 +156,10 @@ impl<C: PassClientContext> PassClient<C> {
             PermissionAction::AcceptInvite => self.not_personal_access_token_guard(),
             PermissionAction::RejectInvite => self.not_personal_access_token_guard(),
             PermissionAction::ListInvites => self.not_personal_access_token_guard(),
+            PermissionAction::ManageShareInvites { share_id } => {
+                self.not_personal_access_token_guard()?;
+                self.manage_share_invites_guard(share_id).await
+            }
             PermissionAction::CreateFolder { share_id } => {
                 self.create_folder_guard(share_id).await?;
                 self.user_paid_guard(user_access.plan).await
@@ -397,6 +404,13 @@ impl<C: PassClientContext> PassClient<C> {
     async fn delete_folder_guard(&self, share_id: ShareId, folder_id: FolderId) -> Result<()> {
         self.generic_folder_guard(share_id, folder_id, "delete", Some(PermissionFlag::Delete))
             .await
+    }
+
+    async fn manage_share_invites_guard(&self, share_id: ShareId) -> Result<()> {
+        self.get_share(&share_id)
+            .await
+            .context("Error getting share")?
+            .can_share_guard()
     }
 
     async fn share_folder_guard(&self, share_id: ShareId, folder_id: FolderId) -> Result<()> {
