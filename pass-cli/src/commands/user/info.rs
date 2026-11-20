@@ -47,7 +47,9 @@ pub async fn run(
         anyhow::anyhow!("No addresses found. Please add an address to your account.")
     })?;
     let user_info = client.get_user_access().await?;
-    let session_lock_after_seconds = store.read().get_session_lock_after_seconds();
+    let session_lock_after_seconds = crate::commands::session::session_lock_status(&client, &store)
+        .await
+        .lock_after_seconds;
 
     match output_format {
         OutputFormat::Human => {
