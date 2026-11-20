@@ -24,7 +24,7 @@ use anyhow::{Context, Result, anyhow};
 use muon::GET;
 use pass_derive::sdk_export;
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct ShareInvitesResponse {
     #[serde(rename = "Invites")]
     invites: Vec<ShareInviteResponse>,
@@ -32,7 +32,7 @@ struct ShareInvitesResponse {
     new_user_invites: Vec<NewUserInviteResponse>,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct ShareInviteResponse {
     #[serde(rename = "InviteID")]
     invite_id: String,
@@ -54,7 +54,7 @@ struct ShareInviteResponse {
     modify_time: i64,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct NewUserInviteResponse {
     #[serde(rename = "NewUserInviteID")]
     new_user_invite_id: String,
@@ -199,5 +199,189 @@ impl<C: PassClientContext> PassClient<C> {
         let response: ShareInvitesResponse = assert_response!(res);
 
         ShareInvites::try_from(response).context("Error parsing share invites")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_tools::*;
+
+    const SHARE_ID: &str = "ShareID";
+    const LIST_PATH: &str = "/pass/v1/share/ShareID/invite";
+
+    fn make_invite_response() -> ShareInviteResponse {
+        ShareInviteResponse {
+            invite_id: "InviteID".to_string(),
+            invited_email: "invited@example.com".to_string(),
+            inviter_email: "inviter@example.com".to_string(),
+            share_role_id: "2".to_string(),
+            target_type: TargetType::Vault.value(),
+            target_id: TEST_VAULT_ID.to_string(),
+            reminders_sent: 1,
+            create_time: 1700000000,
+            modify_time: 1700000100,
+        }
+    }
+
+    fn make_new_user_invite_response(state: u8) -> NewUserInviteResponse {
+        NewUserInviteResponse {
+            new_user_invite_id: "NewUserInviteID".to_string(),
+            state,
+            target_type: TargetType::Item.value(),
+            target_id: "ItemID".to_string(),
+            share_role_id: "3".to_string(),
+            invited_email: "new@example.com".to_string(),
+            inviter_email: "inviter@example.com".to_string(),
+            create_time: 1700000200,
+            modify_time: 1700000300,
+        }
+    }
+
+    #[muon_test::test]
+    async fn test_list_share_invites_empty(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+
+        let handled = api.handler_with_method(Method::GET, LIST_PATH, move |_| {
+            success(ShareInvitesResponse {
+                invites: vec![],
+                new_user_invites: vec![],
+            })
+        });
+
+        let invites = client
+            .list_share_invites(&share_id!(SHARE_ID))
+            .await
+            .expect("Should list share invites");
+
+        assert_hit!(handled);
+        assert!(invites.invites.is_empty());
+        assert!(invites.new_user_invites.is_empty());
+    }
+
+    #[muon_test::test]
+    async fn test_list_share_invites_processes_response(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+
+        let handled = api.handler_with_method(Method::GET, LIST_PATH, move |_| {
+            success(ShareInvitesResponse {
+                invites: vec![make_invite_response()],
+                new_user_invites: vec![
+                    make_new_user_invite_response(1),
+                    make_new_user_invite_response(2),
+                ],
+            })
+        });
+
+        let invites = client
+            .list_share_invites(&share_id!(SHARE_ID))
+            .await
+            .expect("Should list share invites");
+
+        assert_hit!(handled);
+
+        assert_eq!(1, invites.invites.len());
+        let invite = &invites.invites[0];
+        assert_eq!("InviteID", invite.id.value());
+        assert_eq!("invited@example.com", invite.invited_email);
+        assert_eq!("inviter@example.com", invite.inviter_email);
+        assert_eq!("2", invite.share_role_id);
+        assert!(matches!(invite.target_type, TargetType::Vault));
+        assert_eq!(TEST_VAULT_ID, invite.target_id);
+        assert_eq!(1, invite.reminders_sent);
+        assert_eq!(1700000000, invite.create_time);
+        assert_eq!(1700000100, invite.modify_time);
+
+        assert_eq!(2, invites.new_user_invites.len());
+        let new_user_invite = &invites.new_user_invites[0];
+        assert_eq!("NewUserInviteID", new_user_invite.id);
+        assert_eq!(
+            NewUserInviteState::WaitingForUserCreation,
+            new_user_invite.state
+        );
+        assert!(matches!(new_user_invite.target_type, TargetType::Item));
+        assert_eq!("ItemID", new_user_invite.target_id);
+        assert_eq!("3", new_user_invite.share_role_id);
+        assert_eq!("new@example.com", new_user_invite.invited_email);
+        assert_eq!("inviter@example.com", new_user_invite.inviter_email);
+        assert_eq!(1700000200, new_user_invite.create_time);
+        assert_eq!(1700000300, new_user_invite.modify_time);
+        assert_eq!(
+            NewUserInviteState::UserCreated,
+            invites.new_user_invites[1].state
+        );
+    }
+
+    #[muon_test::test]
+    async fn test_list_share_invites_invalid_new_user_invite_state(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+
+        api.handler_with_method(Method::GET, LIST_PATH, move |_| {
+            success(ShareInvitesResponse {
+                invites: vec![],
+                new_user_invites: vec![make_new_user_invite_response(9)],
+            })
+        });
+
+        client
+            .list_share_invites(&share_id!(SHARE_ID))
+            .await
+            .expect_err("Should fail with an invalid new user invite state");
+    }
+
+    #[muon_test::test]
+    async fn test_list_share_invites_requires_share_permission(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_viewer_vault_share(&api, SHARE_ID);
+
+        let handled = api.handler_with_method(Method::GET, LIST_PATH, move |_| {
+            success(ShareInvitesResponse {
+                invites: vec![],
+                new_user_invites: vec![],
+            })
+        });
+
+        let error = client
+            .list_share_invites(&share_id!(SHARE_ID))
+            .await
+            .expect_err("Viewers should not be able to list share invites");
+
+        assert_eq!(
+            format!("Share {SHARE_ID} does not have sharing permissions"),
+            error.to_string()
+        );
+        assert_not_hit!(handled);
+    }
+
+    #[muon_test::test]
+    async fn test_list_share_invites_blocked_for_pat_session(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_pat_client(raw_client, &api).await;
+        setup_user_access(&api, PlanType::Free);
+
+        let handled = api.handler_with_method(Method::GET, LIST_PATH, move |_| {
+            success(ShareInvitesResponse {
+                invites: vec![],
+                new_user_invites: vec![],
+            })
+        });
+
+        let error = client
+            .list_share_invites(&share_id!(SHARE_ID))
+            .await
+            .expect_err("PAT sessions should not be able to list share invites");
+
+        assert_eq!(
+            "Personal access tokens cannot perform this operation",
+            error.to_string()
+        );
+        assert_not_hit!(handled);
     }
 }

@@ -45,3 +45,91 @@ impl<C: PassClientContext> PassClient<C> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_tools::*;
+
+    const SHARE_ID: &str = "ShareID";
+    const INVITE_ID: &str = "InviteID";
+    const CANCEL_PATH: &str = "/pass/v1/share/ShareID/invite/InviteID";
+
+    #[muon_test::test]
+    async fn test_cancel_invite(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+
+        let handled = api.handler_with_method(Method::DELETE, CANCEL_PATH, |_| success_code());
+
+        client
+            .cancel_invite(&share_id!(SHARE_ID), &InviteId::new(INVITE_ID.to_string()))
+            .await
+            .expect("Should be able to cancel invite");
+
+        assert_hit!(handled);
+    }
+
+    #[muon_test::test]
+    async fn test_cancel_invite_requires_share_permission(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+
+        setup_viewer_vault_share(&api, SHARE_ID);
+
+        let handled = api.handler_with_method(Method::DELETE, CANCEL_PATH, |_| success_code());
+
+        let error = client
+            .cancel_invite(&share_id!(SHARE_ID), &InviteId::new(INVITE_ID.to_string()))
+            .await
+            .expect_err("Viewers should not be able to cancel invites");
+
+        assert_eq!(
+            format!("Share {SHARE_ID} does not have sharing permissions"),
+            error.to_string()
+        );
+        assert_not_hit!(handled);
+    }
+
+    #[muon_test::test]
+    async fn test_cancel_invite_blocked_for_pat_session(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_pat_client(raw_client, &api).await;
+        setup_user_access(&api, PlanType::Free);
+
+        let handled = api.handler_with_method(Method::DELETE, CANCEL_PATH, |_| success_code());
+
+        let error = client
+            .cancel_invite(&share_id!(SHARE_ID), &InviteId::new(INVITE_ID.to_string()))
+            .await
+            .expect_err("PAT sessions should not be able to cancel invites");
+
+        assert_eq!(
+            "Personal access tokens cannot perform this operation",
+            error.to_string()
+        );
+        assert_not_hit!(handled);
+    }
+
+    #[muon_test::test]
+    async fn test_cancel_invite_error_response(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+
+        let handled = api.handler_with_method(Method::DELETE, CANCEL_PATH, |_| {
+            response_from_status_and_payload(
+                422,
+                serde_json::json!({"Code": 2001, "Error": "Invalid invite"}),
+            )
+        });
+
+        client
+            .cancel_invite(&share_id!(SHARE_ID), &InviteId::new(INVITE_ID.to_string()))
+            .await
+            .expect_err("Should fail when the API returns an error");
+
+        assert_hit!(handled);
+    }
+}
