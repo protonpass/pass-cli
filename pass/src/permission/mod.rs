@@ -83,6 +83,7 @@ pub enum PermissionAction {
 
     // Personal access token restricted operations
     ShareVault,
+    ListGroups,
     AcceptInvite,
     RejectInvite,
     ListInvites,
@@ -153,6 +154,10 @@ impl<C: PassClientContext> PassClient<C> {
                 self.user_paid_guard(user_access.plan).await
             }
             PermissionAction::ShareVault => self.not_personal_access_token_guard(),
+            PermissionAction::ListGroups => {
+                self.not_personal_access_token_guard()?;
+                self.list_groups_guard(user_access.plan.plan_type).await
+            }
             PermissionAction::AcceptInvite => self.not_personal_access_token_guard(),
             PermissionAction::RejectInvite => self.not_personal_access_token_guard(),
             PermissionAction::ListInvites => self.not_personal_access_token_guard(),
@@ -186,6 +191,18 @@ impl<C: PassClientContext> PassClient<C> {
                 self.share_folder_guard(share_id, folder_id).await?;
                 self.user_paid_guard(user_access.plan).await
             }
+        }
+    }
+
+    async fn list_groups_guard(&self, plan_type: PlanType) -> Result<()> {
+        if plan_type != PlanType::Business {
+            return Err(anyhow!(
+                "This operation is only available for business plans"
+            ));
+        }
+        match self.get_organization_policy_for_plan(plan_type).await? {
+            Some(info) if info.can_update => Ok(()),
+            _ => Err(anyhow!("Only organization admins can list groups")),
         }
     }
 

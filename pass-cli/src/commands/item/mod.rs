@@ -18,6 +18,7 @@
  */
 
 use crate::commands::item::list::{FilterState, FilterType, ListItemsQuery, SortBy};
+use crate::commands::share_target::ShareTarget;
 use crate::commands::{OutputFormat, Role, settings_helper};
 use crate::helpers::CliPassClient as PassClient;
 use anyhow::{Result, anyhow};
@@ -103,7 +104,11 @@ pub enum ItemCommands {
         #[arg(long, help = "ID of the item to share")]
         item_id: String,
         #[arg(help = "Email address to share with")]
-        email: String,
+        email: Option<String>,
+        #[arg(long, help = "ID of the group to share with")]
+        group_id: Option<String>,
+        #[arg(long, help = "Name of the group to share with")]
+        group_name: Option<String>,
         #[arg(long, default_value = "viewer")]
         role: Role,
     },
@@ -281,13 +286,16 @@ pub async fn run(subcommand: ItemCommands, client: PassClient) -> Result<()> {
             share_id,
             item_id,
             email,
+            group_id,
+            group_name,
             role,
         } => {
+            let target = ShareTarget::new(email, group_id, group_name)?;
             share::run(
                 client,
                 ShareId::new(share_id),
                 ItemId::new(item_id),
-                &email,
+                target,
                 role,
             )
             .await

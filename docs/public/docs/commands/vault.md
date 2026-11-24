@@ -174,22 +174,27 @@ pass-cli vault member remove --share-id "abc123def" --member-share-id "member123
 
 ### share
 
-Share a vault with another user.
+Share a vault with another user or with a group.
 
 ```bash
-pass-cli vault share (--share-id SHARE_ID | --vault-name NAME) EMAIL [--role ROLE]
+pass-cli vault share (--share-id SHARE_ID | --vault-name NAME) (EMAIL | --group-id GROUP_ID | --group-name GROUP_NAME) [--role ROLE]
 ```
 
 **Options:**
 
 - `--share-id SHARE_ID` - Share ID of the vault to share
 - `--vault-name NAME` - Name of the vault to share
-- `EMAIL` - Email address of the user to share with (required)
+- `EMAIL` - Email address of the user to share with
+- `--group-id GROUP_ID` - ID of the group to share with
+- `--group-name GROUP_NAME` - Exact name of the group to share with
 - `--role ROLE` - Role to assign: `viewer`, `editor`, or `manager` (default: `viewer`)
 
 **Mutually exclusive options:**
 
 - `--share-id` and `--vault-name` are mutually exclusive. You must provide exactly one.
+- `EMAIL`, `--group-id` and `--group-name` are mutually exclusive. You must provide exactly one.
+
+Group IDs can be listed by organization admins with [`pass-cli organization group list`](organization.md).
 
 **Examples:**
 
@@ -202,6 +207,12 @@ pass-cli vault share --vault-name "Team Vault" colleague@company.com --role edit
 
 # Share vault with manager access
 pass-cli vault share --share-id "abc123def" colleague@company.com --role manager
+
+# Share vault with a group by name
+pass-cli vault share --vault-name "Team Vault" --group-name "Engineering" --role editor
+
+# Share vault with a group by ID
+pass-cli vault share --share-id "abc123def" --group-id "group789"
 ```
 
 ## Share roles

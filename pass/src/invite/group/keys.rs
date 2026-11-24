@@ -17,7 +17,7 @@
  *
  */
 
-use crate::domain::{Address, GroupId};
+use crate::domain::{Address, Group, GroupId};
 use crate::{PassClient, PassClientContext};
 use anyhow::{Context, Result};
 use muon::GET;
@@ -57,17 +57,30 @@ pub(crate) struct GetGroupsResponse {
     pub groups: Vec<GroupResponse>,
 }
 
+pub(crate) fn group_response_to_group(group: GroupResponse) -> Group {
+    Group {
+        id: GroupId::new(group.id),
+        name: group.name,
+        email: group.address.map(|a| a.email),
+    }
+}
+
 impl<C: PassClientContext> PassClient<C> {
-    pub async fn get_group_addresses(&self) -> Result<Vec<GroupAddress>> {
+    pub(crate) async fn fetch_groups(&self) -> Result<Vec<GroupResponse>> {
         let res = self
             .send(GET!("/core/v4/groups"))
             .await
             .context("Error fetching groups")?;
         let response: GetGroupsResponse = assert_response!(res);
+        Ok(response.groups)
+    }
+
+    pub async fn get_group_addresses(&self) -> Result<Vec<GroupAddress>> {
+        let groups = self.fetch_groups().await?;
 
         let mut result = vec![];
 
-        for group in response.groups {
+        for group in groups {
             if let Some(address) = group.address {
                 result.push(GroupAddress {
                     group_id: GroupId::new(group.id),
@@ -86,6 +99,37 @@ mod tests {
     use crate::test_tools::*;
 
     use muon::rest::core::v4::addresses;
+
+    fn response(address: Option<addresses::Address>) -> GroupResponse {
+        GroupResponse {
+            id: "g".to_string(),
+            name: "Name".to_string(),
+            address,
+            permissions: 0,
+            create_time: 0,
+            flags: 0,
+            group_visibility: 0,
+            member_visibility: 0,
+            description: String::new(),
+        }
+    }
+
+    #[test]
+    fn group_response_to_group_with_address() {
+        let group = group_response_to_group(response(Some(addresses::Address {
+            id: "a".to_string(),
+            email: "g@test.com".to_string(),
+            keys: vec![],
+        })));
+        assert_eq!("g", group.id.value());
+        assert_eq!("Name", group.name);
+        assert_eq!(Some("g@test.com".to_string()), group.email);
+    }
+
+    #[test]
+    fn group_response_to_group_without_address() {
+        assert_eq!(None, group_response_to_group(response(None)).email);
+    }
 
     #[muon_test::test]
     async fn test_get_group_addresses_empty(server: muon_test::Server) {

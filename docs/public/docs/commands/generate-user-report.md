@@ -1,18 +1,21 @@
-# `user generate-report` command
+# `organization generate-user-report` command
 
 Generate a report on usage and security metrics for members of your Proton Pass organization.
 
 ## Synopsis
 
 ```bash
-pass-cli user generate-report [--output FORMAT]
+pass-cli organization generate-user-report [--output FORMAT]
 ```
 
 ## Description
 
-The `user generate-report` command retrieves organization member reports from the Proton Pass API, including breach counts, vault and item counts, password security metrics, and last activity. It fetches all pages automatically and displays the combined report.
+The `organization generate-user-report` command retrieves organization member reports from the Proton Pass API, including breach counts, vault and item counts, password security metrics, and last activity. It fetches all pages automatically and displays the combined report.
 
 The command retrieves existing metrics; it does not trigger a new security scan.
+
+!!! warning "Deprecated alias"
+    `pass-cli user generate-report` is deprecated and will be removed in a future release. It still works and produces the same output, but prints a deprecation warning to stderr. Use `pass-cli organization generate-user-report` instead.
 
 ## Options
 
@@ -34,13 +37,13 @@ JSON output also includes user and organization IDs, excluded item counts, repor
 
 ```bash
 # Display the organization report
-pass-cli user generate-report
+pass-cli organization generate-user-report
 
 # Display the full report in JSON format
-pass-cli user generate-report --output json
+pass-cli organization generate-user-report --output json
 
 # Save the JSON report to a file
-pass-cli user generate-report --output json > organization-report.json
+pass-cli organization generate-user-report --output json > organization-report.json
 ```
 
 ### JSON output
@@ -88,6 +91,7 @@ If no member reports are returned, human output displays `No members found` and 
 
 ## Related commands
 
+- **[organization](organization.md)** - Other organization operations
 - **[user info](user.md#info)** - View your account information
 - **[login](login.md)** - Authenticate to Proton Pass
 - **[vault](vault.md)** - Manage vaults

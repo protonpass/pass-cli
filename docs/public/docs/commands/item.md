@@ -1011,18 +1011,22 @@ pass-cli item delete --share-id "abc123def" --item-id "item456"
 
 ### share
 
-Share an item with another user.
+Share an item with another user or with a group.
 
 ```bash
-pass-cli item share --share-id SHARE_ID --item-id ITEM_ID EMAIL [--role ROLE]
+pass-cli item share --share-id SHARE_ID --item-id ITEM_ID (EMAIL | --group-id GROUP_ID | --group-name GROUP_NAME) [--role ROLE]
 ```
 
 **Options:**
 
 - `--share-id SHARE_ID` - Share ID of the vault containing the item (required)
 - `--item-id ITEM_ID` - ID of the item to share (required)
-- `EMAIL` - Email address of the user to share with (required)
+- `EMAIL` - Email address of the user to share with
+- `--group-id GROUP_ID` - ID of the group to share with
+- `--group-name GROUP_NAME` - Exact name of the group to share with
 - `--role ROLE` - Role to assign: `viewer`, `editor`, or `manager` (default: `viewer`)
+
+`EMAIL`, `--group-id` and `--group-name` are mutually exclusive. You must provide exactly one. Group IDs can be listed by organization admins with [`pass-cli organization group list`](organization.md).
 
 **Examples:**
 
@@ -1032,6 +1036,9 @@ pass-cli item share --share-id "abc123def" --item-id "item456" colleague@company
 
 # Share item with editor access  
 pass-cli item share --share-id "abc123def" --item-id "item456" colleague@company.com --role editor
+
+# Share item with a group by name
+pass-cli item share --share-id "abc123def" --item-id "item456" --group-name "Engineering"
 ```
 
 ### attachment

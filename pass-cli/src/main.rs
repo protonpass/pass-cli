@@ -153,6 +153,11 @@ enum Commands {
         #[command(subcommand)]
         command: commands::export::ExportCommands,
     },
+    #[command(about = "Organization operations")]
+    Organization {
+        #[command(subcommand)]
+        command: commands::organization::OrganizationCommands,
+    },
     #[command(about = "Invite operations")]
     Invite {
         #[command(subcommand)]
@@ -417,6 +422,7 @@ async fn run_command(
         Commands::Item { command } => commands::item::run(command, client).await,
         Commands::Folder { command } => commands::folder::run(command, client).await,
         Commands::Export { command } => commands::export::run(command, client).await,
+        Commands::Organization { command } => commands::organization::run(command, client).await,
         Commands::Invite { command } => commands::invite::run(command, client).await,
         Commands::Share { command } => commands::share::run(command, client).await,
         Commands::Session { command } => commands::session::run(command, client, store).await,

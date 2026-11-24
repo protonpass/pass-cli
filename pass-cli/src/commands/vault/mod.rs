@@ -17,6 +17,7 @@
  *
  */
 
+use crate::commands::share_target::ShareTarget;
 use crate::commands::{OutputFormat, Role};
 use crate::helpers::CliPassClient as PassClient;
 use anyhow::{Context, Result, anyhow};
@@ -97,7 +98,11 @@ pub enum VaultCommands {
         #[arg(long, help = "Name of the vault to share")]
         vault_name: Option<String>,
         #[arg(help = "Email address to share with")]
-        email: String,
+        email: Option<String>,
+        #[arg(long, help = "ID of the group to share with")]
+        group_id: Option<String>,
+        #[arg(long, help = "Name of the group to share with")]
+        group_name: Option<String>,
         #[arg(long, default_value = "viewer")]
         role: Role,
     },
@@ -136,10 +141,13 @@ pub async fn run(subcommand: VaultCommands, client: PassClient) -> Result<()> {
             share_id,
             vault_name,
             email,
+            group_id,
+            group_name,
             role,
         } => {
             let query = VaultQuery::new(share_id, vault_name)?;
-            share::run(client, query, email, role).await
+            let target = ShareTarget::new(email, group_id, group_name)?;
+            share::run(client, query, target, role).await
         }
         VaultCommands::Transfer {
             share_id,
