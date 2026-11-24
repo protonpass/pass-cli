@@ -18,5 +18,6 @@
  */
 
 mod accept;
+mod groups;
 pub mod keys;
 pub mod list;

@@ -17,6 +17,7 @@
  *
  */
 use crate::commands::OutputFormat;
+use crate::commands::organization::generate_user_report;
 use crate::helpers::CliPassClient as PassClient;
 use anyhow::Result;
 use clap::Subcommand;
@@ -24,7 +25,6 @@ use parking_lot::RwLock;
 use pass::auth::PassSessionStore;
 use std::sync::Arc;
 
-pub mod generate_report;
 pub mod info;
 
 #[derive(Subcommand)]
@@ -34,7 +34,9 @@ pub enum UserCommands {
         #[arg(long, default_value = "human")]
         output: OutputFormat,
     },
-    #[command(about = "Generate a report on users in the organization")]
+    #[command(
+        about = "[DEPRECATED] Generate a report on users in the organization. Use `organization generate-user-report` instead"
+    )]
     GenerateReport {
         #[arg(long, default_value = "human")]
         output: OutputFormat,
@@ -48,6 +50,11 @@ pub async fn run(
 ) -> Result<()> {
     match subcommand {
         UserCommands::Info { output } => info::run(client, output, store).await,
-        UserCommands::GenerateReport { output } => generate_report::run(client, output).await,
+        UserCommands::GenerateReport { output } => {
+            eprintln!(
+                "Warning: `user generate-report` is deprecated and will be removed in a future release. Use `organization generate-user-report` instead."
+            );
+            generate_user_report::run(client, output).await
+        }
     }
 }

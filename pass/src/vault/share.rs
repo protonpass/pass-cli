@@ -17,7 +17,7 @@
  *
  */
 
-use crate::domain::{ShareId, ShareRole};
+use crate::domain::{GroupId, ShareId, ShareRole};
 use crate::invite::create::{CreateInvitesRequest, InviteRequest, NewUserInvitesRequest};
 use crate::permission::PermissionAction;
 use crate::{PassClient, PassClientContext};
@@ -53,6 +53,19 @@ impl<C: PassClientContext> PassClient<C> {
             .await
             .context("Error sending invite request")?;
         Ok(())
+    }
+
+    /// Shares a vault with a group, using the group address as the invitee.
+    #[sdk_export]
+    pub async fn share_vault_with_group(
+        &self,
+        share_id: &ShareId,
+        group_id: &GroupId,
+        role: &ShareRole,
+    ) -> Result<()> {
+        self.action_guard(PermissionAction::ShareVault).await?;
+        let email = self.group_address_for_sharing(group_id).await?;
+        self.share_vault(share_id, &email, role).await
     }
 
     pub(crate) async fn send_invite(

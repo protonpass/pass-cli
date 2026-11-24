@@ -127,7 +127,7 @@ pub async fn run(client: PassClient, output_format: OutputFormat) -> Result<()> 
     let report = client
         .get_organization_report()
         .await
-        .context("Error generating user report")?;
+        .context("Error generating organization user report")?;
 
     match output_format {
         OutputFormat::Json => {

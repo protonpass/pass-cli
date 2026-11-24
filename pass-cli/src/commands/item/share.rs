@@ -18,6 +18,7 @@
  */
 
 use crate::commands::Role;
+use crate::commands::share_target::ShareTarget;
 use crate::helpers::CliPassClient as PassClient;
 use anyhow::{Context, Result};
 use pass::domain::{ItemId, ShareId, ShareRole};
@@ -26,12 +27,26 @@ pub async fn run(
     client: PassClient,
     share_id: ShareId,
     item_id: ItemId,
-    address: &str,
+    target: ShareTarget,
     role: Role,
 ) -> Result<()> {
-    client
-        .share_item(&share_id, &item_id, address, &ShareRole::from(role))
-        .await
-        .context("Error sharing item")?;
+    let role = ShareRole::from(role);
+    match target {
+        ShareTarget::Email(email) => client
+            .share_item(&share_id, &item_id, &email, &role)
+            .await
+            .context("Error sharing item")?,
+        ShareTarget::Group(query) => {
+            let group = client
+                .find_group(&query)
+                .await
+                .context("Error finding group")?;
+            client
+                .share_item_with_group(&share_id, &item_id, &group.id, &role)
+                .await
+                .context("Error sharing item with group")?;
+            println!("Item shared with group {}", group.name);
+        }
+    }
     Ok(())
 }

@@ -19,16 +19,36 @@
 
 use super::VaultQuery;
 use crate::commands::Role;
+use crate::commands::share_target::ShareTarget;
 use crate::helpers::CliPassClient as PassClient;
 use anyhow::{Context, Result};
 use pass::domain::ShareRole;
 
-pub async fn run(client: PassClient, query: VaultQuery, email: String, role: Role) -> Result<()> {
+pub async fn run(
+    client: PassClient,
+    query: VaultQuery,
+    target: ShareTarget,
+    role: Role,
+) -> Result<()> {
     let share_id = query.resolve(&client).await?;
-    client
-        .share_vault(&share_id, &email, &ShareRole::from(role))
-        .await
-        .context("Error sharing vault")?;
+    let role = ShareRole::from(role);
+    match target {
+        ShareTarget::Email(email) => client
+            .share_vault(&share_id, &email, &role)
+            .await
+            .context("Error sharing vault")?,
+        ShareTarget::Group(query) => {
+            let group = client
+                .find_group(&query)
+                .await
+                .context("Error finding group")?;
+            client
+                .share_vault_with_group(&share_id, &group.id, &role)
+                .await
+                .context("Error sharing vault with group")?;
+            println!("Vault shared with group {}", group.name);
+        }
+    }
 
     Ok(())
 }

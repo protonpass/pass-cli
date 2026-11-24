@@ -36,15 +36,13 @@ pass-cli user info
 pass-cli user info --output json
 ```
 
-### generate-report
+### generate-report (deprecated)
 
-Generate a report on usage and security metrics for members of your organization.
+`user generate-report` is deprecated and will be removed in a future release. Use [`organization generate-user-report`](generate-user-report.md) instead; it takes the same options and produces the same output.
 
 ```bash
-pass-cli user generate-report [--output FORMAT]
+pass-cli organization generate-user-report [--output FORMAT]
 ```
-
-See [user generate-report](generate-report.md) for options and output examples.
 
 ## User information
 
@@ -87,7 +85,7 @@ If the command fails:
 
 ## Related commands
 
-- **[user generate-report](generate-report.md)** - View organization usage and security metrics
+- **[organization generate-user-report](generate-user-report.md)** - View organization usage and security metrics
 - **[login](login.md)** - Authenticate to access user information
 - **[info](info.md)** - Session-specific information (different from user info)
 - **[vault](vault.md)** - Manage vaults owned by your user account

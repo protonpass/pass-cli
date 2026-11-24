@@ -17,7 +17,7 @@
  *
  */
 
-use crate::domain::{ItemId, ShareId, ShareRole};
+use crate::domain::{GroupId, ItemId, ShareId, ShareRole};
 use crate::permission::PermissionAction;
 use crate::{PassClient, PassClientContext};
 use anyhow::Context;
@@ -45,5 +45,19 @@ impl<C: PassClientContext> PassClient<C> {
             .context("Error sending invite to item request")?;
 
         Ok(())
+    }
+
+    /// Shares an item with a group, using the group address as the invitee.
+    #[sdk_export]
+    pub async fn share_item_with_group(
+        &self,
+        share_id: &ShareId,
+        item_id: &ItemId,
+        group_id: &GroupId,
+        role: &ShareRole,
+    ) -> anyhow::Result<()> {
+        self.action_guard(PermissionAction::ShareVault).await?;
+        let email = self.group_address_for_sharing(group_id).await?;
+        self.share_item(share_id, item_id, &email, role).await
     }
 }

@@ -33,3 +33,18 @@ impl GroupId {
         &self.0
     }
 }
+
+/// A group of an organization, with its internal group address if it has one.
+#[sdk_export]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Group {
+    pub id: GroupId,
+    pub name: String,
+    pub email: Option<String>,
+}
+
+/// Identifies a group either by its id or by its exact name.
+pub enum GroupQuery {
+    Id(GroupId),
+    Name(String),
+}
