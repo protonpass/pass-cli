@@ -29,9 +29,11 @@ The command retrieves existing metrics; it does not trigger a new security scan.
 - **Owned vaults/items**: Number of vaults and items the member owns
 - **Accessible vaults/items**: Number of vaults and items the member can access
 - **Password security**: Counts of reused, weak, and compromised passwords, plus inactive 2FA
-- **Last activity**: Date in UTC (`YYYY-MM-DD`), or `never` when the timestamp is zero
+- **Last activity**: Date in UTC (`YYYY-MM-DD`), or `never` when the timestamp is null or zero
 
 JSON output also includes user and organization IDs, excluded item counts, report timestamps, and client versions. Timestamps are Unix seconds.
+
+Members with no stored monitor report still appear with their breach, vault, and item counts. Human output displays `No monitor report available`, and JSON output sets `monitor_report` to `null`. If the API has no last activity timestamp, `last_activity_time` is also `null`.
 
 ## Examples
 

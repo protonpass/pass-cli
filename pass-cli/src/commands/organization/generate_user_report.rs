@@ -91,8 +91,8 @@ struct MemberReportJsonOutput {
     custom_email_breach_count: BreachCountJsonOutput,
     address_breach_count: BreachCountJsonOutput,
     items_report: ItemsReportJsonOutput,
-    monitor_report: MonitorReportJsonOutput,
-    last_activity_time: i64,
+    monitor_report: Option<MonitorReportJsonOutput>,
+    last_activity_time: Option<i64>,
 }
 
 impl From<&MemberReport> for MemberReportJsonOutput {
@@ -102,7 +102,7 @@ impl From<&MemberReport> for MemberReportJsonOutput {
             custom_email_breach_count: (&value.custom_email_breach_count).into(),
             address_breach_count: (&value.address_breach_count).into(),
             items_report: (&value.items_report).into(),
-            monitor_report: (&value.monitor_report).into(),
+            monitor_report: value.monitor_report.as_ref().map(Into::into),
             last_activity_time: value.last_activity_time,
         }
     }
@@ -163,20 +163,17 @@ pub async fn run(client: PassClient, output_format: OutputFormat) -> Result<()> 
                     member.items_report.accessible_vault_count,
                     member.items_report.accessible_item_count
                 );
-                println!(
-                    "  Reused passwords: {}",
-                    member.monitor_report.reused_passwords
-                );
-                println!("  Weak passwords: {}", member.monitor_report.weak_passwords);
-                println!(
-                    "  Compromised passwords: {}",
-                    member.monitor_report.compromised_passwords
-                );
-                println!("  Inactive 2FA: {}", member.monitor_report.inactive_2fa);
-                let last_activity = if member.last_activity_time == 0 {
-                    "never".to_string()
+                if let Some(monitor) = &member.monitor_report {
+                    println!("  Reused passwords: {}", monitor.reused_passwords);
+                    println!("  Weak passwords: {}", monitor.weak_passwords);
+                    println!("  Compromised passwords: {}", monitor.compromised_passwords);
+                    println!("  Inactive 2FA: {}", monitor.inactive_2fa);
                 } else {
-                    format_date(member.last_activity_time)
+                    println!("  No monitor report available");
+                }
+                let last_activity = match member.last_activity_time {
+                    None | Some(0) => "never".to_string(),
+                    Some(timestamp) => format_date(timestamp),
                 };
                 println!("  Last activity: {last_activity}");
                 println!();
