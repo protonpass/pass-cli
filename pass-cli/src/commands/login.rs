@@ -51,7 +51,7 @@ pub(crate) async fn after_login(
         .await
         .context("Error checking login permissions")?;
     if !login_allowed {
-        eprintln!("Your account is not yet allowed to use our CLI");
+        eprintln!("CLI access is not included in your current plan");
         client.logout().await?;
         crate::commands::logout::force_logout().await?;
         std::process::exit(1);
