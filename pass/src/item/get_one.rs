@@ -110,6 +110,15 @@ impl<C: PassClientContext> PassClient<C> {
         Ok(ItemDetails { item, attachments })
     }
 
+    #[sdk_export]
+    pub async fn list_attachments(
+        &self,
+        share_id: &ShareId,
+        item_id: &ItemId,
+    ) -> Result<Vec<ItemAttachment>> {
+        Ok(self.view_item(share_id, item_id).await?.attachments)
+    }
+
     async fn retrieve_attachments(
         &self,
         item: &Item,
@@ -410,5 +419,125 @@ mod tests {
 
         let requests = recorder.read();
         assert_eq!(5, requests.len());
+    }
+
+    fn encrypted_attachment(
+        item_key: &[u8],
+        file_id: &str,
+        name: &str,
+        size: u64,
+        encryption_version: u8,
+    ) -> AttachmentResponse {
+        let file_key = crypto::generate_encryption_key();
+        let metadata = ItemAttachmentContent {
+            name: name.to_string(),
+            mime_type: "text/plain".to_string(),
+        }
+        .serialize()
+        .unwrap();
+        let metadata_tag = match encryption_version {
+            1 => crypto::EncryptionTag::FileData,
+            _ => crypto::EncryptionTag::FileMetadata,
+        };
+        AttachmentResponse {
+            file_id: file_id.to_string(),
+            size,
+            metadata: b64_encode(crypto::encrypt(&metadata, &file_key, metadata_tag).unwrap()),
+            file_key: b64_encode(
+                crypto::encrypt(&file_key, item_key, crypto::EncryptionTag::FileKey).unwrap(),
+            ),
+            chunks: vec![ChunkResponse {
+                chunk_id: format!("{file_id}_CHUNK"),
+                index: 0,
+                size: size as usize,
+            }],
+            encryption_version,
+        }
+    }
+
+    fn setup_item_with_flags(
+        api: &ProtonAPI,
+        share_id: &str,
+        item_id: &str,
+        flags: u64,
+    ) -> Vec<u8> {
+        let encrypted_data = encrypt_item_contents(create_random_item());
+        let revision = ItemRevisionBuilder::new(item_id.to_string())
+            .with_content(b64_encode(&encrypted_data.encrypted_contents))
+            .with_item_key(Some(b64_encode(encrypted_data.encrypted_item_key.clone())))
+            .with_flags(flags)
+            .build();
+        setup_item_revision(api, share_id, item_id, revision);
+        encrypted_data.item_key.value()
+    }
+
+    #[muon_test::test]
+    async fn test_list_attachments_decrypts_metadata(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        const SHARE_ID: &str = "MyShareID";
+        const ITEM_ID: &str = "MyItemID";
+
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+        setup_share_keys(&api, SHARE_ID);
+        let item_key =
+            setup_item_with_flags(&api, SHARE_ID, ITEM_ID, ItemFlag::ItemHasFiles as u64);
+
+        let response = serde_json::to_value(GetAttachmentsResponse {
+            files: AttachmentsResponse {
+                files: vec![
+                    encrypted_attachment(&item_key, "FILE_A", "a.txt", 12, 1),
+                    encrypted_attachment(&item_key, "FILE_B", "b.pdf", 3456, 2),
+                ],
+                last_id: None,
+            },
+        })
+        .unwrap();
+        api.handler_with_method(
+            Method::GET,
+            format!("/pass/v1/share/{SHARE_ID}/item/{ITEM_ID}/files"),
+            move |_| success(response.clone()),
+        );
+
+        let attachments = client
+            .list_attachments(&share_id!(SHARE_ID), &item_id!(ITEM_ID))
+            .await
+            .expect("Should be able to list attachments");
+
+        assert_eq!(2, attachments.len());
+        assert_eq!("FILE_A", attachments[0].id.value());
+        assert_eq!("a.txt", attachments[0].content.name);
+        assert_eq!(12, attachments[0].size);
+        assert_eq!("FILE_B", attachments[1].id.value());
+        assert_eq!("b.pdf", attachments[1].content.name);
+        assert_eq!("text/plain", attachments[1].content.mime_type);
+        assert_eq!(3456, attachments[1].size);
+        assert_eq!(1, attachments[1].chunks.len());
+    }
+
+    #[muon_test::test]
+    async fn test_list_attachments_skips_fetch_without_files(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        const SHARE_ID: &str = "MyShareID";
+        const ITEM_ID: &str = "MyItemID";
+
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+        setup_share_keys(&api, SHARE_ID);
+        setup_item_with_flags(&api, SHARE_ID, ITEM_ID, 0);
+
+        let recorder = api.new_recorder();
+        let attachments = client
+            .list_attachments(&share_id!(SHARE_ID), &item_id!(ITEM_ID))
+            .await
+            .expect("Should be able to list attachments");
+
+        assert!(attachments.is_empty());
+        assert!(
+            recorder
+                .read()
+                .iter()
+                .all(|r| !r.uri().path().ends_with("/files"))
+        );
     }
 }
