@@ -37,6 +37,9 @@ pub enum Shape<'a> {
     Option(Box<Shape<'a>>),
     /// `Vec<T>` where `T` isn't native.
     Vec(&'a Type),
+    /// `Arc<dyn Trait>`: an interface implemented by the caller, with the
+    /// trait's name. See the backends for what each target expects of it.
+    Interface(&'a Type, &'a syn::Ident),
     /// Any other type: a domain struct/enum that must be `#[sdk_export]`ed.
     Custom(&'a Type),
 }
@@ -57,6 +60,10 @@ pub fn shape(ty: &Type) -> Shape<'_> {
         Type::Path(path) => {
             if let Some(inner) = generic_arg(path, "Option") {
                 Shape::Option(Box::new(shape(inner)))
+            } else if let Some(Type::TraitObject(object)) = generic_arg(path, "Arc")
+                && let Some(ident) = trait_ident(object)
+            {
+                Shape::Interface(ty, ident)
             } else if let Some(inner) = generic_arg(path, "Vec") {
                 match shape(inner) {
                     Shape::Native(_) => Shape::Native(ty),
@@ -68,6 +75,13 @@ pub fn shape(ty: &Type) -> Shape<'_> {
         }
         _ => Shape::Custom(ty),
     }
+}
+
+fn trait_ident(object: &syn::TypeTraitObject) -> Option<&syn::Ident> {
+    object.bounds.iter().find_map(|bound| match bound {
+        syn::TypeParamBound::Trait(t) => t.path.segments.last().map(|s| &s.ident),
+        _ => None,
+    })
 }
 
 fn is_native(path: &TypePath) -> bool {

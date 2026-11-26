@@ -1064,6 +1064,33 @@ pass-cli item attachment download [OPTIONS]
 pass-cli item attachment download --share-id "abc123def" --item-id "item456" --attachment-id "att789"
 ```
 
+#### attachment upload
+
+Upload a file as an attachment to an existing item. The file is streamed in 10 MiB chunks, encrypted, uploaded in parallel, and then linked to the item.
+
+```bash
+pass-cli item attachment upload --file FILE [OPTIONS]
+```
+
+**Options:**
+
+- `--file FILE` - Path of the file to upload (required)
+- `--share-id SHARE_ID` - Share ID of the vault containing the item
+- `--vault-name VAULT_NAME` - Name of the vault containing the item (defaults to the default vault if neither is given)
+- `--item-id ITEM_ID` - ID of the item to attach the file to
+- `--item-title ITEM_TITLE` - Title of the item to attach the file to
+- `--name NAME` - Attachment name (default: the file name)
+- `--concurrency N` - Maximum number of chunks uploaded in parallel (default: 4, minimum 1)
+
+The upload fails if your plan does not allow attachments or the file is larger than the plan's maximum file size. Prints the ID of the new attachment.
+
+**Examples:**
+
+```bash
+pass-cli item attachment upload --share-id "abc123def" --item-id "item456" --file ./report.pdf
+pass-cli item attachment upload --vault-name "Work" --item-title "Server" --file ./key.pem --name "server-key.pem"
+```
+
 ### alias
 
 Manage email aliases.

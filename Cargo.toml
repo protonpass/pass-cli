@@ -39,3 +39,13 @@ uniffi = "0.32"
 tokio = { version = "1.52.3", features = ["full"] }
 uuid = { version = "1.26", features = ["v4", "js"] }
 zeroize = { version = "1.9", features = ["derive"] }
+
+[profile.dev.package]
+aes-gcm = { opt-level = 3 }
+aes = { opt-level = 3 }
+ghash = { opt-level = 3 }
+polyval = { opt-level = 3 }
+ctr = { opt-level = 3 }
+cipher = { opt-level = 3 }
+universal-hash = { opt-level = 3 }
+aead = { opt-level = 3 }

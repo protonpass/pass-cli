@@ -162,6 +162,26 @@ pub fn setup_user_access_with_limits(
     totp_limit: Option<u16>,
     plan_type: PlanType,
 ) {
+    setup_user_access_with_storage(
+        api,
+        vault_limit,
+        alias_limit,
+        totp_limit,
+        plan_type,
+        false,
+        0,
+    )
+}
+
+pub fn setup_user_access_with_storage(
+    api: &ProtonAPI,
+    vault_limit: Option<u16>,
+    alias_limit: Option<u16>,
+    totp_limit: Option<u16>,
+    plan_type: PlanType,
+    storage_allowed: bool,
+    storage_max_file_size: u64,
+) {
     api.handler("/pass/v1/user/access", move |_| {
         success(GetUserInfoResponse {
             access: UserInfo {
@@ -180,8 +200,8 @@ pub fn setup_user_access_with_limits(
                     alias_limit,
                     totp_limit,
                     manage_alias: false,
-                    storage_allowed: false,
-                    storage_max_file_size: 0,
+                    storage_allowed,
+                    storage_max_file_size,
                     storage_used: 0,
                     storage_quota: 0,
                     cli_allowed: Some(true),

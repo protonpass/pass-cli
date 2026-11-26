@@ -20,7 +20,9 @@
 //! The uniffi backend: expands `#[sdk_export]` into uniffi exports, for the
 //! Kotlin/Swift bindings built by `pass-mobile-sdk`.
 //!
-//! Domain types become uniffi records/enums and cross by value; references
+//! Domain types become uniffi records/enums and cross by value; interfaces
+//! (`Arc<dyn Trait>`) cross as they are, so the trait must be exported with
+//! `#[uniffi::export(with_foreign)]`; references
 //! are taken by value in the wrapper and borrowed for the call. Async
 //! functions run on uniffi's tokio runtime, since the native transport is
 //! tokio-based. Errors become `crate::sdk::PassError`. All generated code is
@@ -192,6 +194,7 @@ fn param(ident: &syn::Ident, ty: &Type) -> syn::Result<(TokenStream, TokenStream
     Ok(match shape(ty) {
         Shape::Native(ty) | Shape::Custom(ty) => (quote! { #ty }, quote! { #ident }),
         Shape::Vec(ty) => (quote! { Vec<#ty> }, quote! { #ident }),
+        Shape::Interface(ty, _) => (quote! { #ty }, quote! { #ident }),
         Shape::Str => (quote! { String }, quote! { &#ident }),
         Shape::Ref(inner) => match *inner {
             Shape::Native(ty) | Shape::Custom(ty) => (quote! { #ty }, quote! { &#ident }),
@@ -216,7 +219,7 @@ fn param(ident: &syn::Ident, ty: &Type) -> syn::Result<(TokenStream, TokenStream
 fn check_output(ty: &Type) -> syn::Result<()> {
     let unsupported = || syn::Error::new(ty.span(), "unsupported return type for `sdk_export`");
     match shape(ty) {
-        Shape::Str | Shape::Ref(_) => Err(unsupported()),
+        Shape::Str | Shape::Ref(_) | Shape::Interface(..) => Err(unsupported()),
         Shape::Option(inner) if matches!(*inner, Shape::Str | Shape::Ref(_)) => Err(unsupported()),
         _ => Ok(()),
     }

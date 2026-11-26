@@ -20,7 +20,9 @@
 //! The wasm backend: expands `#[sdk_export]` into wasm-bindgen exports.
 //!
 //! Native types cross as-is; domain types cross as `tsify::Ts<T>` (typed in
-//! the generated `.d.ts` through their `Tsify` derive); errors become
+//! the generated `.d.ts` through their `Tsify` derive); interfaces
+//! (`Arc<dyn Trait>`) cross as `crate::sdk::JsTrait`, a JS-backed type that
+//! implements `Trait`; errors become
 //! `JsError`s through `crate::sdk::js_error`. All generated code is emitted
 //! behind `#[cfg(wasm_runtime)]` by the caller.
 
@@ -232,6 +234,13 @@ fn param(ident: &syn::Ident, ty: &Type) -> syn::Result<(TokenStream, TokenStream
         Shape::Native(ty) => (quote! { #ty }, quote! { #ident }),
         Shape::Str => (quote! { String }, quote! { &#ident }),
         Shape::Custom(ty) => (quote! { ::tsify::Ts<#ty> }, quote! { #ident.to_rust()? }),
+        Shape::Interface(ty, name) => {
+            let js_ty = format_ident!("Js{}", name);
+            (
+                quote! { crate::sdk::#js_ty },
+                quote! { { let value: #ty = ::std::sync::Arc::new(#ident); value } },
+            )
+        }
         Shape::Vec(ty) => (
             quote! { Vec<::tsify::Ts<#ty>> },
             quote! { #ident.iter().map(::tsify::Ts::to_rust).collect::<::core::result::Result<Vec<_>, _>>()? },
@@ -287,6 +296,6 @@ fn output(ty: &Type) -> syn::Result<(TokenStream, TokenStream)> {
             ),
             _ => return Err(unsupported()),
         },
-        Shape::Str | Shape::Ref(_) => return Err(unsupported()),
+        Shape::Str | Shape::Ref(_) | Shape::Interface(..) => return Err(unsupported()),
     })
 }
