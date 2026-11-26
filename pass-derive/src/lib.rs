@@ -44,6 +44,11 @@
 //!
 //! Exported functions must take `&self` (methods) and plain-identifier
 //! arguments, and may be `async` and return `anyhow::Result<T>` or `T`.
+//!
+//! Arguments of type `Arc<dyn Trait>` are interfaces implemented by the SDK
+//! caller. The trait must be exported with `#[uniffi::export(with_foreign)]`
+//! under uniffi, and `crate::sdk::JsTrait` must be a JS-backed type
+//! implementing it under wasm.
 
 mod types;
 mod uniffi;

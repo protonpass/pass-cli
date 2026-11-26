@@ -90,6 +90,9 @@ pub use first_time_setup::FirstTimeSetupKey;
 pub use folder::create::CreateFolderPayload;
 pub use item::create::{credit_card, custom, identity, login, note, ssh_key, wifi};
 pub use item::find::FindItemQuery;
+pub use item::upload_attachment::{
+    ATTACHMENT_CHUNK_SIZE, AttachmentReadError, AttachmentReader, DEFAULT_UPLOAD_CONCURRENCY,
+};
 pub use organization::{
     OrganizationAliasCreateMode, OrganizationExportMode, OrganizationInfo,
     OrganizationPasswordPolicy, OrganizationSettings, OrganizationShareMode,

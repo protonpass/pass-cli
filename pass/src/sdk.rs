@@ -50,6 +50,8 @@ impl From<CorePassClient<SdkContext>> for PassClient {
 mod wasm {
     use wasm_bindgen::JsError;
 
+    pub use crate::item::upload_attachment::JsAttachmentReader;
+
     /// The runtime context the exported handles are built on.
     pub type SdkContext = crate::auth::WasmContext;
 
