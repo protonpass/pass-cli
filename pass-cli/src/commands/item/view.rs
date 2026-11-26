@@ -201,7 +201,7 @@ fn format_last_use_time(item: &Item) -> String {
         .unwrap_or_else(|| "Never".to_string())
 }
 
-fn human_readable_size(bytes: u64) -> String {
+pub(crate) fn human_readable_size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut size = bytes as f64;
     let mut unit_index = 0;

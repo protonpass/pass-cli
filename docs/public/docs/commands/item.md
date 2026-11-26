@@ -1049,6 +1049,31 @@ Manage item attachments.
 pass-cli item attachment <ATTACHMENT_SUBCOMMAND>
 ```
 
+#### attachment list
+
+List the attachments of an item, showing each attachment's ID, file name and size.
+
+```bash
+pass-cli item attachment list [OPTIONS]
+```
+
+**Options:**
+
+- `--share-id SHARE_ID` - Share ID of the vault containing the item
+- `--vault-name VAULT_NAME` - Name of the vault containing the item (defaults to the default vault if neither is given)
+- `--item-id ITEM_ID` - ID of the item whose attachments to list
+- `--item-title ITEM_TITLE` - Title of the item whose attachments to list
+- `--output FORMAT` - Output format: `human` or `json` (defaults to the `default-format` setting, or `human`)
+
+**Examples:**
+
+```bash
+pass-cli item attachment list --share-id "abc123def" --item-id "item456"
+pass-cli item attachment list --vault-name "Work" --item-title "Server" --output json
+```
+
+Human output prints one line per attachment, `- [ATTACHMENT_ID] NAME (SIZE)`. JSON output has the form `{"attachments": [{"id": "...", "name": "...", "size": 1234}]}`, with the size in bytes.
+
 #### attachment download
 
 Download an attachment from an item.
