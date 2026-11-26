@@ -51,7 +51,7 @@ uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-nix = { version = "0.31.3", features = ["signal", "process"] }
+nix = { version = "0.32.0", features = ["signal", "process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.0", features = ["keychain"] }
