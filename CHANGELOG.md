@@ -5,6 +5,20 @@
 ### Other
 -->
 
+## 2.8.0 (2026-11-30)
+
+## Features :tada:
+
+- Add `pass-cli organization` command namespace for organization admin commands.
+- Add `pass-cli organization group list` command for lising organization groups.
+- :warning: Deprecate `pass-cli user generate-report` in favour of `pass-cli organization generate-user-report` command.
+- Add `pass-cli item attachment list` for listing attachments linked to an item.
+- Add `pass-cli item attachment upload` for uploading attachments to an item.
+
+## Other
+
+- Dependency upgrades.
+
 ## 2.7.1 (2026-11-16)
 
 ### Features :tada:
