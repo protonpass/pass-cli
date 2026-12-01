@@ -25,7 +25,7 @@ use pass::domain::ShareId;
 pub async fn run(client: PassClient, query: VaultQuery, member_share_id: ShareId) -> Result<()> {
     let share_id = query.resolve(&client).await?;
     client
-        .remove_vault_member(&share_id, &member_share_id)
+        .remove_share_member(&share_id, &member_share_id)
         .await
         .context("Error removing vault member")?;
 

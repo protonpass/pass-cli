@@ -23,7 +23,7 @@ use pass::domain::ShareId;
 
 pub async fn run(client: PassClient, share_id: ShareId, member_share_id: ShareId) -> Result<()> {
     client
-        .remove_vault_member(&share_id, &member_share_id)
+        .remove_share_member(&share_id, &member_share_id)
         .await
         .context("Error removing item member")?;
 

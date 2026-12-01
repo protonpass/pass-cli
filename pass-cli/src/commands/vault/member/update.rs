@@ -33,7 +33,7 @@ pub async fn run(
     let share_role: ShareRole = role.into();
 
     client
-        .update_vault_member(&share_id, &member_share_id, share_role)
+        .update_share_member(&share_id, &member_share_id, share_role)
         .await
         .context("Error updating vault member")?;
 
