@@ -35,6 +35,7 @@ use super::event_processor::SshEventProcessor;
 use super::key_storage::{IdentityConstraints, IdentitySource, KeyStorage};
 use super::{SshIdentity, VaultQuery};
 use crate::helpers::CliPassClient as PassClient;
+use pass::{AnyhowErrorExt, SessionInvalidatedError};
 use ssh_key::private::{EcdsaKeypair, KeypairData};
 use ssh_key::{Algorithm, HashAlg, Signature};
 use std::sync::Arc;
@@ -98,10 +99,8 @@ pub async fn start_agent(
         info!("SSH agent listening on: {}", socket_path.display());
         print_agent_startup_message(&socket_path.display().to_string(), refresh_interval);
 
-        let socket_path_clone = socket_path.clone();
-
         // Run the agent
-        run_agent_with_listener(
+        let result = run_agent_with_listener(
             listener,
             key_storage,
             refresh_interval,
@@ -109,12 +108,16 @@ pub async fn start_agent(
             vault_query,
             session_locked,
         )
-        .await?;
+        .await;
 
-        // Cleanup
-        if socket_path_clone.exists() {
-            std::fs::remove_file(&socket_path_clone).context("Failed to remove socket file")?;
-        }
+        // Cleanup, also when the agent stopped with an error
+        let cleanup = if socket_path.exists() {
+            std::fs::remove_file(&socket_path).context("Failed to remove socket file")
+        } else {
+            Ok(())
+        };
+        result?;
+        cleanup?;
     }
 
     #[cfg(windows)]
@@ -203,6 +206,10 @@ where
         tokio::spawn(async move {
             loop {
                 if let Err(e) = client_clone.listen_for_events(handler.clone()).await {
+                    // Retrying is pointless once the session is revoked or expired
+                    if session_is_gone(&client_clone, &e).await {
+                        return Err(session_ended_error(e));
+                    }
                     error!("Event listener error: {e:#}");
                     tokio::time::sleep(std::time::Duration::from_secs(refresh_interval)).await;
                 }
@@ -215,26 +222,50 @@ where
         SshEventProcessor::new(client.clone(), vault_query.clone(), key_storage.clone());
 
     // Main select loop
-    tokio::select! {
-        result = listen(listener, key_storage) => {
-            result.context("SSH agent error")?;
+    let outcome = tokio::select! {
+        result = listen(listener, key_storage.clone()) => {
+            result.context("SSH agent error")
         }
-        _ = async {
+        result = async {
             while let Some(events) = rx.recv().await {
                 if let Err(e) = processor.process_events(events).await {
+                    if session_is_gone(client, &e).await {
+                        return Err(session_ended_error(e));
+                    }
                     warn!("Error processing events: {}", e);
                 }
             }
-        } => {}
-        _ = event_listener => {
+            Ok(())
+        } => result,
+        result = event_listener => {
             info!("Event listener task finished");
+            result.context("Event listener task failed").and_then(|r| r)
         }
         _ = tokio::signal::ctrl_c() => {
             eprintln!("Received Ctrl+C, shutting down...");
+            Ok(())
         }
+    };
+
+    // Never keep serving keys once the agent stops, including on session revocation
+    key_storage.clear_all_identities().await;
+
+    if outcome.as_ref().is_err_and(|e| e.is_session_invalidated()) {
+        error!("Proton Pass session is no longer valid, all keys have been removed from the agent");
     }
 
-    Ok(())
+    outcome
+}
+
+// The first failed request returns SessionInvalidatedError and wipes the local session;
+// later requests (or another pass-cli process detecting it first) leave no session at all.
+async fn session_is_gone(client: &PassClient, err: &anyhow::Error) -> bool {
+    err.is_session_invalidated() || client.get_session().await.is_err()
+}
+
+// Wrapped in SessionInvalidatedError so main prints the "log in again" message
+fn session_ended_error(err: anyhow::Error) -> anyhow::Error {
+    anyhow::Error::new(SessionInvalidatedError).context(format!("SSH agent stopped: {err:#}"))
 }
 
 #[ssh_agent_lib::async_trait]
@@ -870,6 +901,33 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
                 1,
                 "original identity must survive the lock/unlock cycle"
             );
+        }
+
+        #[tokio::test]
+        async fn clear_all_identities_removes_user_and_pass_keys() {
+            let mut storage = make_storage();
+            let public_key = add_ed25519_identity(&storage, None).await;
+            let pass_key =
+                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+            storage
+                .identity_upsert(
+                    SshIdentity::new(
+                        pass_key,
+                        "pass-key".to_string(),
+                        IdentitySource::ProtonPass {
+                            share_id: pass::domain::ShareId::new("share".to_string()),
+                            item_id: pass::domain::ItemId::new("item".to_string()),
+                        },
+                    )
+                    .unwrap(),
+                )
+                .await;
+            assert_eq!(storage.identities.read().await.len(), 2);
+
+            storage.clear_all_identities().await;
+
+            assert!(storage.request_identities().await.unwrap().is_empty());
+            assert!(storage.sign(sign_request(&public_key)).await.is_err());
         }
 
         #[tokio::test]
