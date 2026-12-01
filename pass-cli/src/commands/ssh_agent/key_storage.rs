@@ -278,6 +278,11 @@ impl KeyStorage {
         *self_identities = identities;
     }
 
+    // Unlike replace_all_identities, this also drops keys added via ssh-add
+    pub async fn clear_all_identities(&self) {
+        self.identities.write().await.clear();
+    }
+
     fn identity_index_from_pubkey(
         identities: &[SshIdentity],
         pubkey: &SshPublicKey,

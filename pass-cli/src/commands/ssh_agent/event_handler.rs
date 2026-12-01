@@ -18,6 +18,7 @@
  */
 
 use anyhow::Result;
+use pass::AnyhowErrorExt;
 use pass::domain::{ContinuationStrategy, EventId, UserEvents, UserEventsHandler};
 use tokio::sync::mpsc::Sender;
 use tokio::sync::{Mutex, RwLock};
@@ -67,6 +68,10 @@ impl UserEventsHandler for SshAgentEventHandler {
 
     async fn on_error(&self, err: anyhow::Error) -> Result<ContinuationStrategy> {
         warn!("Error on listening for events: {err:?}");
+        // A revoked or expired session won't recover, stop without retrying
+        if err.is_session_invalidated() {
+            return Ok(ContinuationStrategy::Break { err });
+        }
         let error_count = {
             let mut errors = self.num_errors.lock().await;
             *errors += 1;
@@ -84,5 +89,38 @@ impl UserEventsHandler for SshAgentEventHandler {
     async fn on_event_fetch_success(&self) {
         let mut errors = self.num_errors.lock().await;
         *errors = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pass::SessionInvalidatedError;
+
+    fn handler() -> SshAgentEventHandler {
+        let (tx, _rx) = tokio::sync::mpsc::channel(1);
+        SshAgentEventHandler::new(tx, 0)
+    }
+
+    #[tokio::test]
+    async fn session_invalidated_error_stops_listening_immediately() {
+        let strategy = handler()
+            .on_error(anyhow::Error::new(SessionInvalidatedError).context("Error fetching events"))
+            .await
+            .unwrap();
+        assert!(
+            matches!(strategy, ContinuationStrategy::Break { err } if err.is_session_invalidated())
+        );
+    }
+
+    #[tokio::test]
+    async fn transient_errors_retry_until_max_errors() {
+        let handler = handler();
+        for _ in 1..MAX_ERRORS {
+            let strategy = handler.on_error(anyhow::anyhow!("network")).await.unwrap();
+            assert!(matches!(strategy, ContinuationStrategy::Continue));
+        }
+        let strategy = handler.on_error(anyhow::anyhow!("network")).await.unwrap();
+        assert!(matches!(strategy, ContinuationStrategy::Break { .. }));
     }
 }
