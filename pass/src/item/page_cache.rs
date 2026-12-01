@@ -147,6 +147,7 @@ mod tests {
                 state: ItemState::Active,
                 flags: vec![],
                 alias_email: None,
+                pinned: false,
                 create_time: jiff::Timestamp::from_second(1234567890)
                     .expect("valid timestamp")
                     .to_zoned(jiff::tz::TimeZone::UTC)

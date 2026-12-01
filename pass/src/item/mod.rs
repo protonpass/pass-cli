@@ -32,6 +32,7 @@ mod r#move;
 mod move_to_folder;
 mod open;
 pub(crate) mod page_cache;
+mod pin;
 pub(crate) mod read;
 #[allow(dead_code)]
 mod revisions;

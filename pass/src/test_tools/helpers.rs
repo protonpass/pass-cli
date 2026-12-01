@@ -171,6 +171,7 @@ pub struct ItemRevisionBuilder {
     modify_time: Option<u64>,
     last_use_time: Option<u64>,
     folder_id: Option<String>,
+    pinned: bool,
 }
 
 #[allow(dead_code)]
@@ -189,6 +190,7 @@ impl ItemRevisionBuilder {
             modify_time: None,
             last_use_time: None,
             folder_id: None,
+            pinned: false,
         }
     }
 
@@ -237,6 +239,11 @@ impl ItemRevisionBuilder {
         self
     }
 
+    pub fn with_pinned(mut self, value: bool) -> Self {
+        self.pinned = value;
+        self
+    }
+
     pub fn build(self) -> ItemRevision {
         ItemRevision {
             item_id: self.item_id,
@@ -252,6 +259,7 @@ impl ItemRevisionBuilder {
             modify_time: self.modify_time.unwrap_or(1234567890),
             last_use_time: self.last_use_time,
             folder_id: self.folder_id,
+            pinned: self.pinned,
         }
     }
 }

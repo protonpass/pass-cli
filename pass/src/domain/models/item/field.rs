@@ -539,7 +539,20 @@ mod tests {
             last_use_time: None,
             folder_id: None,
             alias_email: None,
+            pinned: false,
         }
+    }
+
+    #[test]
+    fn item_deserializes_without_pinned_and_round_trips() {
+        let mut item = create_item_with_content(ItemContent::Note(NoteItem));
+        let mut json = serde_json::to_value(&item).unwrap();
+        json.as_object_mut().unwrap().remove("pinned");
+        assert!(!serde_json::from_value::<Item>(json).unwrap().pinned);
+
+        item.pinned = true;
+        let json = serde_json::to_value(&item).unwrap();
+        assert!(serde_json::from_value::<Item>(json).unwrap().pinned);
     }
 
     #[test]
