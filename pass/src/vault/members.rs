@@ -83,7 +83,7 @@ struct UpdateMemberRequest {
 #[sdk_export]
 impl<C: PassClientContext> PassClient<C> {
     #[sdk_export]
-    pub async fn list_vault_members(&self, share_id: &ShareId) -> Result<Vec<ShareMember>> {
+    pub async fn list_share_members(&self, share_id: &ShareId) -> Result<Vec<ShareMember>> {
         let members = self
             .fetch_members(share_id)
             .await
@@ -133,7 +133,7 @@ impl<C: PassClientContext> PassClient<C> {
     }
 
     #[sdk_export]
-    pub async fn update_vault_member(
+    pub async fn update_share_member(
         &self,
         share_id: &ShareId,
         member_share_id: &ShareId,
@@ -166,9 +166,9 @@ impl<C: PassClientContext> PassClient<C> {
         Ok(())
     }
 
-    /// Removes a member from the vault.
+    /// Removes a member from the share.
     #[sdk_export]
-    pub async fn remove_vault_member(
+    pub async fn remove_share_member(
         &self,
         share_id: &ShareId,
         member_share_id: &ShareId,
