@@ -240,4 +240,6 @@ pub struct Item {
     pub folder_id: Option<FolderId>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub alias_email: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
 }

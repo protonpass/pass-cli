@@ -122,6 +122,7 @@ mod tests {
                         state: 0,
                         flags: 0,
                         alias_email: None,
+                        pinned: false,
                         create_time: 0,
                         modify_time: 0,
                         last_use_time: None,

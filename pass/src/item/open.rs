@@ -226,6 +226,7 @@ impl<C: PassClientContext> PassClient<C> {
                 last_use_time: item.last_use_time.map(timestamp_to_naive_datetime),
                 folder_id: folder_id.map(FolderId::new),
                 alias_email: item.alias_email,
+                pinned: item.pinned,
             },
             item_key,
         }])
@@ -309,6 +310,7 @@ impl<C: PassClientContext> PassClient<C> {
                                 last_use_time: item.last_use_time.map(timestamp_to_naive_datetime),
                                 folder_id: item.folder_id.clone().map(FolderId::new),
                                 alias_email: item.alias_email.clone(),
+                                pinned: item.pinned,
                             },
                             item_key,
                         },

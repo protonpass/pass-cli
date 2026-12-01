@@ -362,6 +362,7 @@ mod tests {
             last_use_time: None,
             folder_id: None,
             alias_email: None,
+            pinned: false,
         }
     }
 

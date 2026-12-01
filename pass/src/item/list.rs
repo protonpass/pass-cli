@@ -76,6 +76,8 @@ pub(crate) struct ItemRevision {
     pub last_use_time: Option<u64>,
     #[serde(rename = "FolderID")]
     pub folder_id: Option<String>,
+    #[serde(rename = "Pinned", default)]
+    pub pinned: bool,
 }
 
 #[sdk_export]
@@ -892,5 +894,17 @@ mod tests {
         );
         assert_eq!(parse(Some(serde_json::Value::Null)).last_use_time, None);
         assert_eq!(parse(None).last_use_time, None);
+    }
+
+    #[test]
+    fn item_revision_parses_pinned() {
+        let mut json = revision_json(None);
+        assert!(
+            !serde_json::from_value::<ItemRevision>(json.clone())
+                .unwrap()
+                .pinned
+        );
+        json["Pinned"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<ItemRevision>(json).unwrap().pinned);
     }
 }
