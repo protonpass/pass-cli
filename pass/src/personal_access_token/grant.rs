@@ -234,18 +234,14 @@ mod tests {
         ListPersonalAccessTokensResponse, PersonalAccessTokenData, PersonalAccessTokensWrapper,
     };
     use crate::test_tools::*;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
 
-    #[muon_test::test]
-    async fn test_grant_vault_access(server: muon_test::Server) {
-        let (raw_client, api) = server.client::<()>();
-        const PERSONAL_ACCESS_TOKEN_ID: &str = "test_sa_id";
-        const SHARE_ID: &str = "test_share_id";
-        const VAULT_ID: &str = "test_vault_id";
-        const GRANT_PATH: &str = "/pass/v1/personal-access-token/test_sa_id/access";
-        const SHARE_KEY_PATH: &str = "/pass/v1/share/test_share_id/key";
-
-        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
-
+    async fn setup_personal_access_token(
+        client: &TestPassClient,
+        api: &ProtonAPI,
+        personal_access_token_id: &'static str,
+    ) -> (Vec<u8>, Arc<AtomicBool>) {
         let personal_access_token_key = crypto::generate_encryption_key();
 
         let user_key = client.get_primary_user_key().await.unwrap();
@@ -269,7 +265,7 @@ mod tests {
             success(ListPersonalAccessTokensResponse {
                 personal_access_tokens: PersonalAccessTokensWrapper {
                     personal_access_tokens: vec![PersonalAccessTokenData {
-                        personal_access_token_id: PERSONAL_ACCESS_TOKEN_ID.to_string(),
+                        personal_access_token_id: personal_access_token_id.to_string(),
                         name: name.clone(),
                         personal_access_token_key: encrypted_key_b64.clone(),
                         expire_time: None,
@@ -282,6 +278,23 @@ mod tests {
                 },
             })
         });
+
+        (personal_access_token_key, list_handled)
+    }
+
+    #[muon_test::test]
+    async fn test_grant_vault_access(server: muon_test::Server) {
+        let (raw_client, api) = server.client::<()>();
+        const PERSONAL_ACCESS_TOKEN_ID: &str = "test_sa_id";
+        const SHARE_ID: &str = "test_share_id";
+        const VAULT_ID: &str = "test_vault_id";
+        const GRANT_PATH: &str = "/pass/v1/personal-access-token/test_sa_id/access";
+        const SHARE_KEY_PATH: &str = "/pass/v1/share/test_share_id/key";
+
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+
+        let (_, list_handled) =
+            setup_personal_access_token(&client, &api, PERSONAL_ACCESS_TOKEN_ID).await;
 
         // Mock share keys endpoint
         let share_key_raw = crypto::generate_encryption_key();
@@ -352,5 +365,107 @@ mod tests {
         assert_eq!(TargetType::Vault.value(), req.target_type);
         assert_eq!(ShareRole::Viewer.value(), req.share_role_id);
         assert!(!req.keys.is_empty());
+    }
+
+    #[muon_test::test]
+    async fn test_grant_item_access_for_item_in_folder(server: muon_test::Server) {
+        use crate::folder::list::{FolderResponse, FoldersWrapper, ListFoldersResponse};
+
+        let (raw_client, api) = server.client::<()>();
+        const PERSONAL_ACCESS_TOKEN_ID: &str = "test_sa_id";
+        const SHARE_ID: &str = "test_share_id";
+        const ITEM_ID: &str = "test_item_id";
+        const FOLDER_ID: &str = "test_folder_id";
+        const GRANT_PATH: &str = "/pass/v1/personal-access-token/test_sa_id/access";
+
+        let client = make_test_pass_client_with_setup(raw_client, &api, PlanType::Free).await;
+        setup_vault_share(&api, SHARE_ID);
+        setup_share_keys(&api, SHARE_ID);
+
+        let (personal_access_token_key, list_handled) =
+            setup_personal_access_token(&client, &api, PERSONAL_ACCESS_TOKEN_ID).await;
+
+        let folder_key = crypto::generate_encryption_key();
+        let encrypted_folder_key =
+            encrypt_for_vault_key(&folder_key, crypto::EncryptionTag::FolderKey);
+        api.handler_with_method(
+            Method::GET,
+            format!("/pass/v1/share/{SHARE_ID}/folder"),
+            move |_| {
+                success(ListFoldersResponse {
+                    folders: FoldersWrapper {
+                        folders: vec![FolderResponse {
+                            vault_id: TEST_VAULT_ID.to_string(),
+                            folder_id: FOLDER_ID.to_string(),
+                            parent_folder_id: None,
+                            key_rotation: 1,
+                            folder_key: crate::utils::b64_encode(&encrypted_folder_key),
+                            content_format_version: 1,
+                            content: "".to_string(),
+                        }],
+                        last_token: None,
+                    },
+                })
+            },
+        );
+
+        let item_key = crypto::generate_encryption_key();
+        let encrypted_item_key = crate::utils::b64_encode(
+            crypto::encrypt(&item_key, &folder_key, crypto::EncryptionTag::ItemKey).unwrap(),
+        );
+
+        setup_item_revision(
+            &api,
+            SHARE_ID,
+            ITEM_ID,
+            ItemRevisionBuilder::new(ITEM_ID.to_string())
+                .with_item_key(Some(encrypted_item_key.clone()))
+                .with_folder_id(Some(FOLDER_ID.to_string()))
+                .build(),
+        );
+
+        let item_keys_handled = api.handler_with_method(
+            Method::GET,
+            format!("/pass/v1/share/{SHARE_ID}/item/{ITEM_ID}/key"),
+            move |_| {
+                success(serde_json::json!({
+                    "Code": 1000,
+                    "Keys": {
+                        "Keys": [{"KeyRotation": 1, "Key": encrypted_item_key.clone()}],
+                        "Total": 1,
+                    },
+                }))
+            },
+        );
+
+        let grant_handled = api.handler(GRANT_PATH, |_| success_code());
+        let recorder = api.new_recorder();
+
+        client
+            .grant_personal_access_token_access(
+                &PersonalAccessTokenId::new(PERSONAL_ACCESS_TOKEN_ID.to_string()),
+                &ShareId::new(SHARE_ID.to_string()),
+                Some(&ItemId::new(ITEM_ID.to_string())),
+                &ShareRole::Viewer,
+            )
+            .await
+            .expect("Should be able to grant access to an item in a folder");
+
+        assert_hit!(list_handled);
+        assert_hit!(item_keys_handled);
+        assert_hit!(grant_handled);
+
+        let req: PersonalAccessTokenGrantAccessRequest = last_request!(recorder);
+        assert_eq!(Some(ITEM_ID.to_string()), req.target_id);
+        assert_eq!(TargetType::Item.value(), req.target_type);
+        assert_eq!(1, req.keys.len());
+
+        let granted_key = crypto::decrypt(
+            &crate::utils::b64_decode(&req.keys[0].key).unwrap(),
+            &personal_access_token_key,
+            EncryptionTag::ShareKey,
+        )
+        .unwrap();
+        assert_eq!(item_key, granted_key);
     }
 }
