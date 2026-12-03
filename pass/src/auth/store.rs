@@ -18,25 +18,23 @@
  */
 
 use crate::auth::config::HOST_LOOKUP_APP_NAME;
+use crate::auth::session_lock::{SessionLock, SessionLockGuard};
 use crate::auth::storage::SessionStorage;
 use crate::domain::crypto::EncryptionTag;
 use crate::domain::{AccountType, LocalKeyProvider};
 use anyhow::{Context, anyhow};
+use futures::channel::oneshot;
 use futures::task::{FutureObj, Spawn};
 use muon::app::{AppName, AppVersion, SemVer};
 use muon::auth::Auth;
 use muon::common::Server;
 use muon::cookie_store::StoredCookie;
 use muon::env::{Env, Environment};
-use muon::store::Store;
 use muon::tls::pins::TlsPinSet;
 use parking_lot::{Mutex, RwLock};
-use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-use crate::client::PassSessionKeyType;
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub enum CustomEnv {
@@ -177,6 +175,28 @@ struct SessionLockCache {
     persisted_version: u64,
 }
 
+/// Tracks the auth changes made by this process that are not persisted yet.
+#[derive(Debug, Default)]
+struct AuthState {
+    version: u64,
+    persisted_version: u64,
+    /// Bumped by `remove_all_auth`, to void the write guards held at that moment.
+    epoch: u64,
+    /// The bytes last read from or written to the storage, to skip decrypting
+    /// a session that did not change.
+    synced_bytes: Option<Option<Vec<u8>>>,
+}
+
+impl AuthState {
+    fn pending(&self) -> bool {
+        self.version != self.persisted_version
+    }
+}
+
+/// The write guard of a muon session store was voided by `remove_all_auth`.
+#[derive(Debug)]
+pub(crate) struct AuthRemoved;
+
 #[derive(Clone)]
 pub struct PassSessionStore {
     pub env: Environment,
@@ -190,6 +210,8 @@ pub struct PassSessionStore {
     persist_generation: Arc<AtomicU64>,
     persisted_generation: Arc<AtomicU64>,
     persist_lock: Arc<async_lock::Mutex<()>>,
+    auth_state: Arc<Mutex<AuthState>>,
+    cross_process_lock: Option<Arc<dyn SessionLock>>,
 }
 
 impl std::fmt::Debug for PassSessionStore {
@@ -221,7 +243,36 @@ impl PassSessionStore {
         }
     }
 
+    /// Persists the pending changes while `lock` is held, from a task of the
+    /// executor, so the write completes even if the returned receiver is dropped.
+    pub(crate) fn persist_holding(
+        &self,
+        lock: Arc<Option<SessionLockGuard>>,
+    ) -> oneshot::Receiver<()> {
+        self.persist_generation.fetch_add(1, Ordering::SeqCst);
+
+        let (done, receiver) = oneshot::channel();
+        let store_clone = self.clone();
+        let persist = FutureObj::new(Box::pin(async move {
+            if let Err(e) = store_clone.flush_locked().await {
+                error!("Error serializing auth: {e:?}");
+            }
+            drop(lock);
+            let _ = done.send(());
+        }));
+        if let Err(e) = self.executor.spawn_obj(persist) {
+            error!("Failed to schedule session persist: {e:?}");
+        }
+        receiver
+    }
+
     pub async fn flush(&self) -> anyhow::Result<()> {
+        let _lock = self.lock_exclusive().await;
+        self.flush_locked().await
+    }
+
+    /// The cross-process lock, if any, must be taken before `persist_lock`.
+    async fn flush_locked(&self) -> anyhow::Result<()> {
         let _guard = self.persist_lock.lock().await;
 
         let generation = self.persist_generation.load(Ordering::SeqCst);
@@ -240,74 +291,115 @@ impl PassSessionStore {
         self.flush().await
     }
 
-    fn inner_set_auth(&mut self, auth: Option<Auth>) {
-        {
-            let mut lock = self.auth.lock();
-            *lock = auth;
-        }
-
-        self.schedule_persist();
-    }
-}
-
-impl Store for PassSessionStore {
-    type Key = PassSessionKeyType;
-
-    fn set_auth(&mut self, _key: PassSessionKeyType, auth: Auth) {
-        trace!("[STORE] PassSessionStore::set_auth()");
-        self.inner_set_auth(Some(auth));
+    pub(crate) fn is_shared_between_processes(&self) -> bool {
+        self.cross_process_lock.is_some()
     }
 
-    fn remove_auth(&mut self, _key: &PassSessionKeyType) {
-        trace!("[STORE] PassSessionStore::remove_auth()");
-        self.inner_set_auth(None);
-    }
-
-    fn get_all_auth(&self) -> HashMap<PassSessionKeyType, Auth> {
-        trace!("[STORE] PassSessionStore::get_all_auth()");
-        let lock = self.auth.lock();
-        let mut res = HashMap::new();
-        if let Some(auth) = lock.as_ref() {
-            res.insert((), auth.clone());
-        }
-        res
-    }
-}
-
-/// Wrapper around `Arc<RwLock<PassSessionStore>>` that implements Store
-#[derive(Clone, Debug)]
-pub struct SharedPassSessionStore {
-    pub inner: Arc<RwLock<PassSessionStore>>,
-}
-
-impl SharedPassSessionStore {
-    pub fn new(store: PassSessionStore) -> Self {
-        Self {
-            inner: Arc::new(RwLock::new(store)),
+    /// Takes the cross-process lock as a writer. `None` if there is no such
+    /// lock, or if it could not be taken: the store then works as if this
+    /// process was the only one using the storage.
+    pub(crate) async fn lock_exclusive(&self) -> Option<SessionLockGuard> {
+        let lock = self.cross_process_lock.as_ref()?;
+        match lock.lock_exclusive().await {
+            Ok(guard) => Some(guard),
+            Err(e) => {
+                error!("Could not lock the session storage, continuing without the lock: {e:#}");
+                None
+            }
         }
     }
+
+    /// Takes the cross-process lock as a reader, see [`Self::lock_exclusive`].
+    pub(crate) async fn lock_shared(&self) -> Option<SessionLockGuard> {
+        let lock = self.cross_process_lock.as_ref()?;
+        match lock.lock_shared().await {
+            Ok(guard) => Some(guard),
+            Err(e) => {
+                error!("Could not lock the session storage, continuing without the lock: {e:#}");
+                None
+            }
+        }
+    }
+
+    pub(crate) fn current_auth(&self) -> Auth {
+        self.auth.lock().clone().unwrap_or(Auth::None)
+    }
+
+    pub(crate) fn auth_epoch(&self) -> u64 {
+        self.auth_state.lock().epoch
+    }
+
+    /// Replaces the in-memory auth, unless `remove_all_auth` ran since `epoch`.
+    /// Returns the previous auth. The change still has to be persisted.
+    pub(crate) fn commit_auth(
+        &self,
+        epoch: u64,
+        auth: Option<Auth>,
+    ) -> Result<Option<Auth>, AuthRemoved> {
+        let mut state = self.auth_state.lock();
+        if state.epoch != epoch {
+            return Err(AuthRemoved);
+        }
+        state.version += 1;
+        Ok(std::mem::replace(&mut *self.auth.lock(), normalize(auth)))
+    }
+
+    /// Removes the in-memory auth, and voids the write guards held now.
+    pub(crate) fn remove_all_auth(&self) {
+        let mut state = self.auth_state.lock();
+        state.epoch += 1;
+        state.version += 1;
+        *self.auth.lock() = None;
+    }
+
+    /// Loads the auth that another process may have persisted. It keeps the
+    /// in-memory auth when this process has changes not persisted yet, or when
+    /// the storage can not be read.
+    pub(crate) async fn reload_auth(&self) {
+        if !self.is_shared_between_processes() {
+            return;
+        }
+        let version = {
+            let state = self.auth_state.lock();
+            if state.pending() {
+                return;
+            }
+            state.version
+        };
+
+        let contents = match self.storage.load().await {
+            Ok(contents) => contents,
+            Err(e) => {
+                warn!("Could not reload the session, using the one in memory: {e:#}");
+                return;
+            }
+        };
+        if self.auth_state.lock().synced_bytes.as_ref() == Some(&contents) {
+            return;
+        }
+
+        let auth = match &contents {
+            None => None,
+            Some(data) => match Self::decode(data, &self.key_provider).await {
+                Ok(serialized) => serialized.auth,
+                Err(GetStoreError::CannotDecrypt(e) | GetStoreError::Other(e)) => {
+                    warn!("Could not reload the session, using the one in memory: {e:#}");
+                    return;
+                }
+            },
+        };
+
+        let mut state = self.auth_state.lock();
+        if state.version == version {
+            *self.auth.lock() = normalize(auth);
+            state.synced_bytes = Some(contents);
+        }
+    }
 }
 
-impl Store for SharedPassSessionStore {
-    type Key = PassSessionKeyType;
-
-    fn set_auth(&mut self, key: PassSessionKeyType, auth: Auth) {
-        let mut inner = self.inner.write();
-        inner.set_auth(key, auth);
-    }
-
-    fn remove_auth(&mut self, key: &PassSessionKeyType) {
-        let mut inner = self.inner.write();
-        inner.remove_auth(key);
-    }
-
-    fn get_all_auth(&self) -> HashMap<PassSessionKeyType, Auth> {
-        let inner = self.inner.read();
-        inner.get_all_auth()
-    }
+fn normalize(auth: Option<Auth>) -> Option<Auth> {
+    auth.filter(|auth| !matches!(auth, Auth::None))
 }
-
-pub type PassMuonSessionStore = muon::store::PersistedSessionStore<SharedPassSessionStore>;
 
 /// Error type for loading session store
 pub enum GetStoreError {
@@ -325,7 +417,6 @@ impl PassSessionStore {
         Self {
             auth: Arc::new(Mutex::new(None)),
             env,
-            storage,
             key_provider,
             account_type: AccountType::User, // Default to User for new stores
             session_lock: Arc::new(RwLock::new(SessionLockCache::default())),
@@ -334,6 +425,9 @@ impl PassSessionStore {
             persist_generation: Arc::new(AtomicU64::new(0)),
             persisted_generation: Arc::new(AtomicU64::new(0)),
             persist_lock: Arc::new(async_lock::Mutex::new(())),
+            auth_state: Arc::new(Mutex::new(AuthState::default())),
+            cross_process_lock: storage.cross_process_lock(),
+            storage,
         }
     }
 
@@ -359,6 +453,13 @@ impl PassSessionStore {
             }
         };
 
+        Self::decode(&contents, key_provider).await.map(Some)
+    }
+
+    async fn decode(
+        contents: &[u8],
+        key_provider: &Arc<dyn LocalKeyProvider>,
+    ) -> Result<SerializedStore, GetStoreError> {
         let local_key = match key_provider.get_key().await {
             Ok(k) => k,
             Err(e) => {
@@ -369,7 +470,7 @@ impl PassSessionStore {
         };
 
         let decrypted = match crate::domain::crypto::decrypt(
-            &contents,
+            contents,
             local_key.as_ref(),
             EncryptionTag::Unknown,
         ) {
@@ -382,7 +483,7 @@ impl PassSessionStore {
         };
 
         match serde_json::from_slice(&decrypted) {
-            Ok(s) => Ok(Some(s)),
+            Ok(s) => Ok(s),
             Err(e) => Err(GetStoreError::Other(anyhow!(
                 "Error deserializing json: {e}"
             ))),
@@ -400,8 +501,7 @@ impl PassSessionStore {
 
         Ok(Some(PassSessionStore {
             env: Environment::from(deserialized.env),
-            auth: Arc::new(Mutex::new(deserialized.auth)),
-            storage,
+            auth: Arc::new(Mutex::new(normalize(deserialized.auth))),
             key_provider,
             account_type: deserialized.account_type,
             session_lock: Arc::new(RwLock::new(SessionLockCache {
@@ -413,44 +513,64 @@ impl PassSessionStore {
             persist_generation: Arc::new(AtomicU64::new(0)),
             persisted_generation: Arc::new(AtomicU64::new(0)),
             persist_lock: Arc::new(async_lock::Mutex::new(())),
+            auth_state: Arc::new(Mutex::new(AuthState::default())),
+            cross_process_lock: storage.cross_process_lock(),
+            storage,
         }))
     }
 
-    async fn session_lock_to_persist(&self) -> (Option<u32>, Option<u64>) {
-        let (after_seconds, version, pending) = {
-            let cache = self.session_lock.read();
-            (
-                cache.after_seconds,
-                cache.version,
-                cache.version != cache.persisted_version,
-            )
-        };
-        if pending {
-            return (after_seconds, Some(version));
+    fn session_lock_to_persist(
+        &self,
+        existing: Option<&SerializedStore>,
+    ) -> (Option<u32>, Option<u64>) {
+        let mut cache = self.session_lock.write();
+        if cache.version != cache.persisted_version {
+            return (cache.after_seconds, Some(cache.version));
         }
-        match Self::load_serialized(&self.storage, &self.key_provider).await {
-            Ok(Some(existing)) => {
-                let mut cache = self.session_lock.write();
-                if cache.version == version {
-                    cache.after_seconds = existing.session_lock_after_seconds;
-                }
+        match existing {
+            Some(existing) => {
+                cache.after_seconds = existing.session_lock_after_seconds;
                 (existing.session_lock_after_seconds, None)
             }
-            _ => (after_seconds, None),
+            None => (cache.after_seconds, None),
         }
     }
 
+    /// The auth to write: the in-memory one if this process changed it, else
+    /// the stored one, which another process may have changed.
+    fn auth_to_persist(&self, stored: Option<Option<Auth>>) -> (Option<Auth>, Option<u64>) {
+        let state = self.auth_state.lock();
+        let mut auth = self.auth.lock();
+        if state.pending() {
+            return (auth.clone(), Some(state.version));
+        }
+        if let Some(stored) = stored
+            && self.is_shared_between_processes()
+        {
+            *auth = normalize(stored);
+        }
+        (auth.clone(), None)
+    }
+
+    /// Must be called with the cross-process lock held, see [`Self::flush`].
     pub async fn serialize(&self) -> anyhow::Result<()> {
-        let (session_lock_after_seconds, written_version) = self.session_lock_to_persist().await;
-        let serialized = {
-            let auth = self.auth.lock();
-            SerializedStore {
-                env: SerializedEnv::from(self.env.clone()),
-                auth: auth.clone(),
-                account_type: self.account_type,
-                session_lock_after_seconds,
-                cookies: self.cookies.read().clone(),
+        let existing = match Self::load_serialized(&self.storage, &self.key_provider).await {
+            Ok(existing) => Some(existing),
+            Err(GetStoreError::CannotDecrypt(e) | GetStoreError::Other(e)) => {
+                debug!("[STORE] Could not read the stored session: {e:#}");
+                None
             }
+        };
+        let (session_lock_after_seconds, written_version) =
+            self.session_lock_to_persist(existing.as_ref().and_then(Option::as_ref));
+        let (auth, written_auth_version) =
+            self.auth_to_persist(existing.map(|existing| existing.and_then(|e| e.auth)));
+        let serialized = SerializedStore {
+            env: SerializedEnv::from(self.env.clone()),
+            auth,
+            account_type: self.account_type,
+            session_lock_after_seconds,
+            cookies: self.cookies.read().clone(),
         };
 
         debug!("[STORE] Storing session");
@@ -483,6 +603,13 @@ impl PassSessionStore {
         if let Some(version) = written_version {
             let mut cache = self.session_lock.write();
             cache.persisted_version = cache.persisted_version.max(version);
+        }
+        {
+            let mut state = self.auth_state.lock();
+            if let Some(version) = written_auth_version {
+                state.persisted_version = state.persisted_version.max(version);
+            }
+            state.synced_bytes = (!state.pending()).then_some(Some(encrypted));
         }
 
         debug!("[STORE] Stored session");
@@ -684,17 +811,25 @@ mod tests {
         assert!(storage.contents.lock().is_none());
     }
 
+    fn muon_store(store: PassSessionStore) -> crate::auth::PassMuonSessionStore {
+        crate::auth::PassMuonSessionStore::new(Arc::new(RwLock::new(store)))
+    }
+
+    fn active_store(storage: Arc<MemoryStorage>) -> PassSessionStore {
+        PassSessionStore::new(Environment::new_prod(), storage, key_provider(), executor())
+    }
+
     #[tokio::test]
     async fn muon_session_store_writes_through_to_pass_store() {
-        use muon::store::{PersistedSessionStore, SessionRead, SessionStore, SessionWrite};
+        use muon::store::{SessionRead, SessionStore, SessionWrite};
 
         let storage = Arc::new(MemoryStorage::default());
-        let shared = SharedPassSessionStore::new(idle_store(storage.clone()));
-        let auth_mirror = shared.inner.read().auth.clone();
-        let muon_store = PersistedSessionStore::new(shared.clone());
+        let store = active_store(storage.clone());
+        let auth_mirror = store.auth.clone();
+        let muon_store = muon_store(store);
 
         {
-            let mut guard = muon_store.write(&()).await.unwrap();
+            let mut guard = muon_store.write(&()).await;
             guard
                 .replace(Auth::external("user", "uid-1"))
                 .await
@@ -707,18 +842,15 @@ mod tests {
                 .and_then(|a| a.uid().map(str::to_owned)),
             Some("uid-1".to_owned())
         );
+        assert!(storage.contents.lock().is_some());
         assert_eq!(muon_store.keys().await.len(), 1);
         {
-            let guard = muon_store.read(&()).await.unwrap();
+            let guard = muon_store.read(&()).await;
             assert_eq!(guard.auth().uid(), Some("uid-1"));
         }
 
-        let snapshot = shared.inner.read().clone();
-        snapshot.flush().await.unwrap();
-        assert!(storage.contents.lock().is_some());
-
         {
-            let mut guard = muon_store.write(&()).await.unwrap();
+            let mut guard = muon_store.write(&()).await;
             assert!(guard.remove().await.is_some());
         }
         assert!(auth_mirror.lock().is_none());
@@ -727,15 +859,174 @@ mod tests {
 
     #[tokio::test]
     async fn muon_session_store_loads_existing_session() {
-        use muon::store::{PersistedSessionStore, SessionRead, SessionStore};
+        use muon::store::{SessionRead, SessionStore};
 
-        let shared = SharedPassSessionStore::new(idle_store(Arc::new(MemoryStorage::default())));
-        *shared.inner.read().auth.lock() = Some(Auth::external("user", "uid-2"));
+        let store = idle_store(Arc::new(MemoryStorage::default()));
+        *store.auth.lock() = Some(Auth::external("user", "uid-2"));
 
-        let muon_store = PersistedSessionStore::new(shared);
+        let muon_store = muon_store(store);
 
-        let guard = muon_store.read(&()).await.unwrap();
+        let guard = muon_store.read(&()).await;
         assert_eq!(guard.auth().uid(), Some("uid-2"));
+    }
+
+    #[derive(Default)]
+    struct SharedMemoryStorage {
+        contents: Arc<MemoryStorage>,
+        lock: Arc<TestLock>,
+    }
+
+    #[derive(Default)]
+    struct TestLock(Arc<async_lock::RwLock<()>>);
+
+    #[async_trait::async_trait]
+    impl SessionLock for TestLock {
+        async fn lock_shared(&self) -> anyhow::Result<SessionLockGuard> {
+            Ok(SessionLockGuard::new(self.0.read_arc().await))
+        }
+        async fn lock_exclusive(&self) -> anyhow::Result<SessionLockGuard> {
+            Ok(SessionLockGuard::new(self.0.write_arc().await))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl SessionStorage for SharedMemoryStorage {
+        async fn load(&self) -> anyhow::Result<Option<Vec<u8>>> {
+            self.contents.load().await
+        }
+        async fn save(&self, data: &[u8]) -> anyhow::Result<()> {
+            self.contents.save(data).await
+        }
+        async fn exists(&self) -> bool {
+            self.contents.exists().await
+        }
+        async fn delete(&self) -> anyhow::Result<()> {
+            self.contents.delete().await
+        }
+        fn cross_process_lock(&self) -> Option<Arc<dyn SessionLock>> {
+            Some(self.lock.clone())
+        }
+    }
+
+    /// Two stores over the same storage and lock, as two processes would see them.
+    fn two_processes() -> (
+        crate::auth::PassMuonSessionStore,
+        crate::auth::PassMuonSessionStore,
+    ) {
+        let storage = Arc::new(SharedMemoryStorage::default());
+        let key_provider = key_provider();
+        let process = || {
+            muon_store(PassSessionStore::new(
+                Environment::new_prod(),
+                storage.clone(),
+                key_provider.clone(),
+                executor(),
+            ))
+        };
+        (process(), process())
+    }
+
+    #[tokio::test]
+    async fn write_guard_loads_auth_refreshed_by_another_process() {
+        use muon::store::{SessionRead, SessionStore, SessionWrite};
+
+        let (first, second) = two_processes();
+        first
+            .write(&())
+            .await
+            .replace(Auth::external("user", "uid-1"))
+            .await
+            .unwrap();
+        assert_eq!(second.read(&()).await.auth().uid(), Some("uid-1"));
+
+        second
+            .write(&())
+            .await
+            .replace(Auth::external("user", "uid-2"))
+            .await
+            .unwrap();
+
+        assert_eq!(first.write(&()).await.auth().uid(), Some("uid-2"));
+        assert_eq!(first.keys().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stale_process_persisting_cookies_keeps_the_newer_auth() {
+        use muon::store::{SessionRead, SessionStore, SessionWrite};
+
+        let (first, second) = two_processes();
+        first
+            .write(&())
+            .await
+            .replace(Auth::external("user", "uid-1"))
+            .await
+            .unwrap();
+        second.read(&()).await;
+        first
+            .write(&())
+            .await
+            .replace(Auth::external("user", "uid-2"))
+            .await
+            .unwrap();
+
+        let stale = second.snapshot_for_tests();
+        stale.cookies.write().push(cookie("Session-Id"));
+        stale.persist_now().await.unwrap();
+
+        assert_eq!(first.read(&()).await.auth().uid(), Some("uid-2"));
+        assert_eq!(second.read(&()).await.auth().uid(), Some("uid-2"));
+    }
+
+    #[tokio::test]
+    async fn logout_by_another_process_is_seen() {
+        use muon::store::{SessionRead, SessionStore, SessionWrite};
+
+        let (first, second) = two_processes();
+        first
+            .write(&())
+            .await
+            .replace(Auth::external("user", "uid-1"))
+            .await
+            .unwrap();
+        assert_eq!(second.keys().await.len(), 1);
+
+        assert!(first.write(&()).await.remove().await.is_some());
+
+        assert!(second.keys().await.is_empty());
+        assert!(matches!(second.read(&()).await.auth(), Auth::None));
+    }
+
+    #[tokio::test]
+    async fn remove_all_voids_the_held_write_guard() {
+        use muon::store::{ReplaceError, SessionStore, SessionWrite};
+
+        let store = muon_store(active_store(Arc::new(MemoryStorage::default())));
+        let mut guard = store.write(&()).await;
+
+        store.remove_all().await;
+
+        assert!(matches!(
+            guard.replace(Auth::external("user", "uid-1")).await,
+            Err(ReplaceError::Removed)
+        ));
+        assert!(guard.remove().await.is_none());
+        drop(guard);
+        assert!(store.keys().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn write_guard_holds_the_cross_process_lock() {
+        use muon::store::SessionStore;
+
+        let (first, second) = two_processes();
+        let guard = first.write(&()).await;
+
+        let blocked =
+            tokio::time::timeout(std::time::Duration::from_millis(50), second.read(&())).await;
+        assert!(blocked.is_err());
+
+        drop(guard);
+        second.read(&()).await;
     }
 
     fn load(

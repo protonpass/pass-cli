@@ -78,7 +78,7 @@ mod vault;
 pub use account::settings::AccountUserSettings;
 #[cfg(any(tokio_runtime, wasm_runtime))]
 pub use auth::Authenticator;
-pub use auth::store::{PassSessionStore, SharedPassSessionStore};
+pub use auth::store::PassSessionStore;
 pub use auth::{
     AuthError, AuthEventHandler, ClientConfig, CredentialProvider, DebugConfig, PostLoginConfig,
     ProxyConfig, SessionStorage,

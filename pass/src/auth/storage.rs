@@ -17,7 +17,9 @@
  *
  */
 
+use crate::auth::session_lock::SessionLock;
 use anyhow::Result;
+use std::sync::Arc;
 
 #[async_trait::async_trait]
 pub trait SessionStorage: Send + Sync {
@@ -25,4 +27,12 @@ pub trait SessionStorage: Send + Sync {
     async fn save(&self, data: &[u8]) -> Result<()>;
     async fn exists(&self) -> bool;
     async fn delete(&self) -> Result<()>;
+
+    /// The lock shared with the other processes using this storage, if any.
+    ///
+    /// `None` means that this process is the only one using it, so the session
+    /// kept in memory is always the latest one.
+    fn cross_process_lock(&self) -> Option<Arc<dyn SessionLock>> {
+        None
+    }
 }

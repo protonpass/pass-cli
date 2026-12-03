@@ -17,20 +17,24 @@
  *
  */
 
+use super::FileSessionLock;
 use anyhow::{Context, Result, anyhow};
-use pass::auth::SessionStorage;
+use pass::auth::{SessionLock, SessionStorage};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub struct FileSystemSessionStorage {
     file_path: PathBuf,
+    lock: Arc<FileSessionLock>,
 }
 
 impl FileSystemSessionStorage {
     pub fn new(file_path: PathBuf) -> Self {
-        Self { file_path }
+        let lock = Arc::new(FileSessionLock::new(file_path.with_extension("lock")));
+        Self { file_path, lock }
     }
 
     async fn ensure_session_file_not_symlink(&self) -> Result<()> {
@@ -113,5 +117,9 @@ impl SessionStorage for FileSystemSessionStorage {
                 .context("Error deleting session file")?;
         }
         Ok(())
+    }
+
+    fn cross_process_lock(&self) -> Option<Arc<dyn SessionLock>> {
+        Some(self.lock.clone())
     }
 }

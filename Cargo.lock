@@ -1738,7 +1738,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1988,7 +1988,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3571,9 +3571,9 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "muon"
-version = "6.0.1"
+version = "7.0.0"
 source = "sparse+https://rust-registry.proton.me/index/"
-checksum = "d080ba8a75896759bb9c1ac97fd2ba3546826d49145a2d6e2cd42369fe6175a0"
+checksum = "bccd4fc10f74907093ca2fe4ed057d21484dd810cc36837ea66f65ea1392136a"
 dependencies = [
  "arc-swap",
  "async-lock",
@@ -3654,9 +3654,9 @@ dependencies = [
 
 [[package]]
 name = "muon-test"
-version = "6.0.0"
+version = "7.0.0"
 source = "sparse+https://rust-registry.proton.me/index/"
-checksum = "c5654ae2a6e3ec198610d8df7922e7510acd7f9dd38c6831c03dba2fba8b35dd"
+checksum = "6b444e60c69010dcbc2883c64613169a7da54a0d61cb26f9230352435d1acfd0"
 dependencies = [
  "anyhow",
  "async-compat",
@@ -3768,7 +3768,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4994,9 +4994,9 @@ dependencies = [
 
 [[package]]
 name = "proton-os-interface"
-version = "0.3.10"
+version = "0.4.2"
 source = "sparse+https://rust-registry.proton.me/index/"
-checksum = "b7be7e72968ae2eeab9d4a15e4d151ef7b7b28fbba41bc381acc6119dd50a312"
+checksum = "11c68c68dd370542e25601969745783c2b6fd9582920faf3260869ae20017f5c"
 dependencies = [
  "derive_more 1.0.0",
  "futures",
@@ -5242,7 +5242,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5725,7 +5725,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6752,7 +6752,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7583,7 +7583,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
