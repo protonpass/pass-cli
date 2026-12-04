@@ -19,11 +19,10 @@
 
 use crate::auth::config::ClientConfig;
 use crate::auth::cookie_store::PassCookieStore;
+use crate::auth::muon_store::PassMuonSessionStore;
 use crate::auth::os::PassAuthClient;
 use crate::auth::storage::SessionStorage;
-use crate::auth::store::{
-    CustomEnv, GetStoreError, PassSessionStore, SerializedEnv, SharedPassSessionStore,
-};
+use crate::auth::store::{CustomEnv, GetStoreError, PassSessionStore, SerializedEnv};
 use crate::domain::LocalKeyProvider;
 use crate::domain::headers::{ClientHeaders, HeaderBuilder};
 use anyhow::{Context as _, anyhow};
@@ -171,8 +170,8 @@ where
     let (store, current_env) =
         load_or_create_store(key_provider, storage, config, store_executor).await?;
 
-    let shared_store = SharedPassSessionStore::new(store);
-    let store_ref = shared_store.inner.clone();
+    let store_ref = Arc::new(RwLock::new(store));
+    let session_store = PassMuonSessionStore::new(store_ref.clone());
     let cookie_store = PassCookieStore::new(store_ref.clone());
 
     let mut transport_builder = muon::Client::builder_with_transport::<Hyper>(app, current_env)
@@ -193,7 +192,7 @@ where
     }
 
     let mut builder = transport_builder
-        .with_persistence(shared_store)
+        .with_session_store(session_store)
         .with_cookie_store(cookie_store)
         .register_sdk(sdk);
 
@@ -247,8 +246,8 @@ where
     let (store, current_env) =
         load_or_create_store(key_provider, storage, config, executor.clone()).await?;
 
-    let shared_store = SharedPassSessionStore::new(store);
-    let store_ref = shared_store.inner.clone();
+    let store_ref = Arc::new(RwLock::new(store));
+    let session_store = PassMuonSessionStore::new(store_ref.clone());
     let cookie_store = PassCookieStore::new(store_ref.clone());
 
     let headers = generate_headers(config);
@@ -260,7 +259,7 @@ where
 
     let mut builder = muon::Client::builder_with_transport::<Reqwest>(app, current_env)
         .with_operating_system(sleeper, ChaCha20Rng::from_rng(&mut rng()))
-        .with_persistence(shared_store)
+        .with_session_store(session_store)
         .with_cookie_store(cookie_store)
         .register_sdk(sdk);
 

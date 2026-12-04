@@ -18,7 +18,7 @@
  */
 
 use crate::auth::cookie_store::PassCookieStore;
-use crate::auth::store::PassMuonSessionStore;
+use crate::auth::muon_store::PassMuonSessionStore;
 use muon::common::GenericContext;
 use muon::cookie_store::SharedCookieStore;
 

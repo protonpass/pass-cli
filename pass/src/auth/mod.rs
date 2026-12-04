@@ -21,8 +21,10 @@ pub mod callbacks;
 pub mod config;
 pub mod error;
 pub mod extra_password;
+pub mod muon_store;
 pub mod personal_access_token;
 pub mod post_login;
+pub mod session_lock;
 pub mod storage;
 pub mod store;
 mod utils;
@@ -34,8 +36,10 @@ pub use config::{
     sanitize_app_name,
 };
 pub use error::AuthError;
+pub use muon_store::PassMuonSessionStore;
+pub use session_lock::{SessionLock, SessionLockGuard};
 pub use storage::SessionStorage;
-pub use store::{PassSessionStore, SharedPassSessionStore};
+pub use store::PassSessionStore;
 
 #[cfg(any(tokio_runtime, wasm_runtime))]
 pub mod authenticator;
