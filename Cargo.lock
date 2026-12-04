@@ -4161,7 +4161,7 @@ dependencies = [
 
 [[package]]
 name = "pass"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.11.1",
@@ -4208,7 +4208,7 @@ dependencies = [
 
 [[package]]
 name = "pass-cli"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",
@@ -4264,7 +4264,7 @@ dependencies = [
 
 [[package]]
 name = "pass-db"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "anyhow",
  "deadpool",
@@ -4279,7 +4279,7 @@ dependencies = [
 
 [[package]]
 name = "pass-derive"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4288,7 +4288,7 @@ dependencies = [
 
 [[package]]
 name = "pass-fs"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4298,21 +4298,21 @@ dependencies = [
 
 [[package]]
 name = "pass-mobile-sdk"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "pass-sdk-common",
 ]
 
 [[package]]
 name = "pass-python-sdk"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "pass-sdk-common",
 ]
 
 [[package]]
 name = "pass-sdk-common"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4326,14 +4326,14 @@ dependencies = [
 
 [[package]]
 name = "pass-uniffi-bindgen"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "uniffi",
 ]
 
 [[package]]
 name = "pass-web-sdk"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "anyhow",
  "async-trait",
