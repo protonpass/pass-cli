@@ -17,7 +17,7 @@
  *
  */
 
-use crate::domain::{ItemId, ShareId, ShareType, crypto};
+use crate::domain::{FolderId, ItemId, ShareId, ShareType, crypto};
 use crate::share::{EncryptedShareKey, ShareKey};
 use crate::{PassClient, PassClientContext};
 use anyhow::{Context, Result, anyhow};
@@ -29,11 +29,12 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 #[derive(Clone, Debug)]
 pub(crate) struct ItemKeys {
     keys: Vec<ItemKey>,
+    folder_id: Option<FolderId>,
 }
 
 impl ItemKeys {
-    pub fn new(keys: Vec<ItemKey>) -> Self {
-        Self { keys }
+    pub fn new(keys: Vec<ItemKey>, folder_id: Option<FolderId>) -> Self {
+        Self { keys, folder_id }
     }
 }
 
@@ -162,7 +163,14 @@ impl<C: PassClientContext> PassClient<C> {
                     res.push(ItemKey::new(decoded, key.key_rotation));
                 }
 
-                Ok(ItemKeys::new(res))
+                let folder_id = self
+                    .fetch_item_revision(share_id, item_id)
+                    .await
+                    .context("Error fetching item revision")?
+                    .folder_id
+                    .map(FolderId::new);
+
+                Ok(ItemKeys::new(res, folder_id))
             }
 
             // If share is of type item, share keys are directly user keys
@@ -177,7 +185,7 @@ impl<C: PassClientContext> PassClient<C> {
                     res.push(ItemKey::new(key.key.clone().value(), key.key_rotation));
                 }
 
-                Ok(ItemKeys::new(res))
+                Ok(ItemKeys::new(res, None))
             }
         }
     }
@@ -211,19 +219,29 @@ impl<C: PassClientContext> PassClient<C> {
     ) -> Result<Vec<OpenedItemKey>> {
         let mut res = Vec::with_capacity(item_keys.keys.len());
         let mut cache: HashMap<u8, Bytes> = HashMap::new();
+        let folder_id = item_keys.folder_id;
         for key in item_keys.keys {
             let opened_share_key = if let Some(key) = cache.get(&key.key_rotation) {
                 key.clone()
             } else {
-                // Use the optimized method that checks DB first before fetching from API
-                let opened_share_key = self
-                    .get_opened_share_key_by_rotation(share_id, key.key_rotation)
-                    .await
-                    .context("Error getting opened share key")?;
+                let opened_key = match &folder_id {
+                    Some(folder_id) => Bytes::from(
+                        self.get_opened_folder_key(share_id, folder_id, key.key_rotation)
+                            .await
+                            .context("Error getting opened folder key")?
+                            .value(),
+                    ),
+                    // Use the optimized method that checks DB first before fetching from API
+                    None => Bytes::from(
+                        self.get_opened_share_key_by_rotation(share_id, key.key_rotation)
+                            .await
+                            .context("Error getting opened share key")?
+                            .value(),
+                    ),
+                };
 
-                let opened_share_key = Bytes::from(opened_share_key.value());
-                cache.insert(key.key_rotation, opened_share_key.clone());
-                opened_share_key
+                cache.insert(key.key_rotation, opened_key.clone());
+                opened_key
             };
 
             let decrypted_item_key = crypto::decrypt(
