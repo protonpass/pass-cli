@@ -5,6 +5,16 @@
 ### Other
 -->
 
+## 2.8.1 (2026-12-04)
+
+## Fixes :bug:
+
+- Fix PAT sessions not being able to access items that were inside a folder.
+
+## Other
+
+- Upgraded network dependency to `muon 7` with better support for concurrent sessions.
+
 ## 2.8.0 (2026-11-30)
 
 ## Features :tada:
