@@ -354,21 +354,8 @@ impl Session for KeyStorage {
                     use rsa::signature::{RandomizedSigner, SignatureEncoding};
                     let algorithm;
 
-                    // Work around a bug in ssh-key 0.6.7 where TryFrom<&RsaKeypair> for
-                    // rsa::RsaPrivateKey uses `key.private.p` for both prime slots instead of
-                    // `key.private.p` and `key.private.q`. This causes p*p ≠ n, making
-                    // validation fail for all RSA keys - most visibly RSA 4096-bit keys.
-                    let private_key = rsa::RsaPrivateKey::from_components(
-                        rsa::BigUint::try_from(&key.public.n).map_err(AgentError::other)?,
-                        rsa::BigUint::try_from(&key.public.e).map_err(AgentError::other)?,
-                        rsa::BigUint::try_from(&key.private.d).map_err(AgentError::other)?,
-                        vec![
-                            rsa::BigUint::try_from(&key.private.p).map_err(AgentError::other)?,
-                            rsa::BigUint::try_from(&key.private.q).map_err(AgentError::other)?,
-                        ],
-                    )
-                    .map_err(AgentError::other)?;
-                    let mut rng = rand_core::OsRng;
+                    let private_key = rsa::PrivateKey::try_from(key).map_err(AgentError::other)?;
+                    let mut rng = rand::rng();
                     let data = &sign_request.data;
 
                     let signature = if sign_request.flags
@@ -405,6 +392,12 @@ impl Session for KeyStorage {
                     .map_err(AgentError::other)?)
                 }
                 KeypairData::Ecdsa(keypair) => sign_ecdsa(keypair, &sign_request.data),
+                KeypairData::MlDsa44Ed25519(keypair) => {
+                    use rsa::signature::Signer;
+                    keypair
+                        .try_sign(&sign_request.data)
+                        .map_err(AgentError::other)
+                }
                 _ => Err(std::io::Error::other("Signature for key type not implemented").into()),
             }
         } else {
@@ -693,10 +686,10 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
 
     /// Regression test for RSA 4096 signing failure.
     ///
-    /// ssh-key 0.6.7 has a bug in `TryFrom<&RsaKeypair> for rsa::RsaPrivateKey` where
-    /// `key.private.p` is used for both prime slots instead of `p` and `q`. This causes
-    /// `from_components` to fail (p*p ≠ n) for all RSA keys. Our signing code works around
-    /// this by constructing the key manually with the correct `p` and `q`.
+    /// ssh-key 0.6.7 had a bug in `TryFrom<&RsaKeypair> for rsa::RsaPrivateKey` where
+    /// `key.private.p` was used for both prime slots instead of `p` and `q`, causing
+    /// construction to fail (p*p ≠ n). This guards against regressions now that we rely on
+    /// the upstream conversion again (fixed in ssh-key 0.7).
     #[test]
     fn test_rsa_4096_key_construction_succeeds() {
         let private_key =
@@ -706,27 +699,11 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
             panic!("Expected RSA keypair");
         };
 
-        // The buggy try_into() would fail here for RSA 4096 keys.
-        let buggy_result = rsa::RsaPrivateKey::try_from(keypair);
+        let result = rsa::PrivateKey::try_from(keypair);
         assert!(
-            buggy_result.is_err(),
-            "ssh-key 0.6.7 bug: try_into() should fail due to p used twice instead of p and q"
-        );
-
-        // Our fix: construct from_components with the correct p and q.
-        let fixed_result = rsa::RsaPrivateKey::from_components(
-            rsa::BigUint::try_from(&keypair.public.n).expect("n"),
-            rsa::BigUint::try_from(&keypair.public.e).expect("e"),
-            rsa::BigUint::try_from(&keypair.private.d).expect("d"),
-            vec![
-                rsa::BigUint::try_from(&keypair.private.p).expect("p"),
-                rsa::BigUint::try_from(&keypair.private.q).expect("q"),
-            ],
-        );
-        assert!(
-            fixed_result.is_ok(),
-            "Fixed construction should succeed: {:?}",
-            fixed_result.err()
+            result.is_ok(),
+            "RSA 4096 construction should succeed: {:?}",
+            result.err()
         );
     }
 
@@ -735,7 +712,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
         use ssh_key::private::EcdsaKeypair;
         use ssh_key::public::EcdsaPublicKey;
 
-        let keypair = EcdsaKeypair::random(&mut rand_core::OsRng, curve).unwrap();
+        let keypair = EcdsaKeypair::random(&mut rand::rng(), curve).unwrap();
         let public_key = EcdsaPublicKey::from(&keypair);
         let message = b"proton pass ssh agent ecdsa signing test";
 
@@ -749,6 +726,40 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
             public_key.verify(message, &reparsed).unwrap();
             assert!(public_key.verify(b"tampered message", &reparsed).is_err());
         }
+    }
+
+    #[test]
+    fn test_mldsa44_ed25519_key_parses_and_signs() {
+        use rsa::signature::{Signer, Verifier};
+        use ssh_key::{Algorithm, LineEnding};
+
+        let generated =
+            ssh_key::PrivateKey::random(&mut rand::rng(), Algorithm::MlDsa44Ed25519).unwrap();
+        let openssh = generated.to_openssh(LineEnding::LF).unwrap();
+        assert!(openssh.contains("BEGIN OPENSSH PRIVATE KEY"));
+
+        let parsed = crate::commands::ssh_agent::parse_private_key_with_rsa_pem_fallback(&openssh)
+            .expect("ssh-mldsa44-ed25519 key should parse");
+        assert_eq!(parsed.algorithm(), Algorithm::MlDsa44Ed25519);
+
+        let KeypairData::MlDsa44Ed25519(keypair) = parsed.key_data() else {
+            panic!("Expected ML-DSA-44+Ed25519 keypair");
+        };
+        let message = b"proton pass ssh agent mldsa44-ed25519 signing test";
+        let signature: ssh_key::Signature = keypair.try_sign(message).unwrap();
+        assert_eq!(signature.algorithm(), Algorithm::MlDsa44Ed25519);
+        parsed
+            .public_key()
+            .key_data()
+            .verify(message, &signature)
+            .unwrap();
+        assert!(
+            parsed
+                .public_key()
+                .key_data()
+                .verify(b"tampered message", &signature)
+                .is_err()
+        );
     }
 
     #[test]
@@ -788,7 +799,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
             constraints: Option<IdentityConstraints>,
         ) -> ssh_key::public::PublicKey {
             let private_key =
-                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+                SshPrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
             let public_key = ssh_key::public::PublicKey::from(&private_key);
             let identity = SshIdentity::new_with_constraints(
                 private_key,
@@ -832,7 +843,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
 
             // Every mutating request must be refused while locked.
             let other_key =
-                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+                SshPrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
             assert!(
                 storage
                     .add_identity(ssh_agent_lib::proto::AddIdentity {
@@ -908,7 +919,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
             let mut storage = make_storage();
             let public_key = add_ed25519_identity(&storage, None).await;
             let pass_key =
-                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+                SshPrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
             storage
                 .identity_upsert(
                     SshIdentity::new(
@@ -969,7 +980,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
 
             let mut storage = make_storage();
             let private_key =
-                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+                SshPrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
             let identity = ssh_agent_lib::proto::AddIdentity {
                 credential: ssh_agent_lib::proto::PrivateCredential::Key {
                     privkey: private_key.key_data().clone(),
@@ -999,7 +1010,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
 
             let mut storage = make_storage();
             let private_key =
-                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+                SshPrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
             let identity = ssh_agent_lib::proto::AddIdentity {
                 credential: ssh_agent_lib::proto::PrivateCredential::Key {
                     privkey: private_key.key_data().clone(),
@@ -1032,7 +1043,7 @@ hKEN721g/PpYfJsPyXshiefFhXEkcIfwYB0o9FfWmg5YzaLyddb9lf7ckdd6WCnvAC7O3F
 
             let mut storage = make_storage();
             let private_key =
-                SshPrivateKey::random(&mut rand_core::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+                SshPrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
             let public_key = ssh_key::public::PublicKey::from(&private_key);
             let identity = ssh_agent_lib::proto::AddIdentity {
                 credential: ssh_agent_lib::proto::PrivateCredential::Key {

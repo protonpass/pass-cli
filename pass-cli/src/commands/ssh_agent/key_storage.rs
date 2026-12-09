@@ -373,7 +373,7 @@ mod tests {
     use ssh_key::Algorithm;
 
     fn make_identity(share_id: &str, item_id: &str, comment: &str) -> SshIdentity {
-        let private_key = SshPrivateKey::random(&mut rand_core::OsRng, Algorithm::Ed25519).unwrap();
+        let private_key = SshPrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         SshIdentity::new(
             private_key,
             comment.to_string(),
@@ -383,6 +383,24 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn mldsa44_ed25519_identity_round_trips_through_storage() {
+        let private_key =
+            SshPrivateKey::random(&mut rand::rng(), Algorithm::MlDsa44Ed25519).unwrap();
+        let identity = SshIdentity::new(
+            private_key.clone(),
+            "mldsa".to_string(),
+            IdentitySource::ProtonPass {
+                share_id: ShareId::new("share".to_string()),
+                item_id: ItemId::new("item".to_string()),
+            },
+        )
+        .unwrap();
+        let decrypted = identity.decrypt_private_key().unwrap();
+        assert_eq!(decrypted.algorithm(), Algorithm::MlDsa44Ed25519);
+        assert_eq!(decrypted.public_key(), private_key.public_key());
     }
 
     fn make_storage() -> KeyStorage {

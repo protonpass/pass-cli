@@ -225,23 +225,15 @@ fn extract_key_details(private_key: &ssh_key::PrivateKey, title: &str) -> Result
     let fingerprint = public_key.fingerprint(HashAlg::Sha256).to_string();
 
     let (algorithm, key_size) = match private_key.key_data() {
-        KeypairData::Rsa(rsa) => {
-            let size = rsa
-                .public
-                .n
-                .as_positive_bytes()
-                .context("RSA modulus is not a positive integer")?
-                .len()
-                * 8;
-            ("RSA".to_string(), Some(size as u32))
-        }
+        KeypairData::Rsa(rsa) => ("RSA".to_string(), Some(rsa.key_size())),
         KeypairData::Dsa(dsa) => {
             let size = dsa
-                .public
-                .p
-                .as_positive_bytes()
-                .context("DSA prime is not a positive integer")?
-                .len()
+                .public()
+                .p()
+                .as_bytes()
+                .iter()
+                .skip_while(|b| **b == 0)
+                .count()
                 * 8;
             ("DSA".to_string(), Some(size as u32))
         }
@@ -251,6 +243,7 @@ fn extract_key_details(private_key: &ssh_key::PrivateKey, title: &str) -> Result
         }
         KeypairData::Ed25519(_) => ("Ed25519".to_string(), None),
         KeypairData::SkEcdsaSha2NistP256(_) => ("SK-ECDSA-SHA2-NISTP256".to_string(), None),
+        KeypairData::MlDsa44Ed25519(_) => ("ML-DSA-44+Ed25519".to_string(), None),
         KeypairData::SkEd25519(_) => ("SK-Ed25519".to_string(), None),
         _ => ("Unknown".to_string(), None),
     };
@@ -367,9 +360,9 @@ mod tests {
     }
 
     fn generate_pkcs8_rsa_private_key() -> String {
-        let mut rng = rand_core::OsRng;
+        let mut rng = rand::rng();
         let private_key =
-            rsa::RsaPrivateKey::new(&mut rng, 2048).expect("Should generate test RSA key");
+            rsa::PrivateKey::new(&mut rng, 2048).expect("Should generate test RSA key");
         private_key
             .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
             .expect("Should encode PKCS#8 private key")
