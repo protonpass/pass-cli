@@ -299,6 +299,19 @@ async fn run() -> Result<()> {
     result
 }
 
+// A session that is not fully logged in may belong to a `pass-cli login` running in
+// another process, so only delete data when the user asks to log out.
+async fn unusable_session(command: &Commands) -> Result<()> {
+    if command.is_logout() {
+        commands::logout::cleanup().await?;
+        println!("Successfully logged out");
+        return Ok(());
+    }
+    Err(anyhow!(
+        "This operation requires an authenticated client. If no login is in progress, run 'pass-cli logout' and log in again"
+    ))
+}
+
 async fn run_command(
     cli: Cli,
     base_dir: std::path::PathBuf,
@@ -369,8 +382,7 @@ async fn run_command(
         Some(session) => {
             if !session.is_authenticated().await {
                 error!("Session is some but is not logged in");
-                commands::logout::cleanup().await?;
-                return Err(anyhow!("This operation requires an authenticated client"));
+                return unusable_session(&cli.command).await;
             }
             // Check if session needs extra password and get account type
             let (needs_extra_password, user_id, account_type) = {
@@ -386,8 +398,7 @@ async fn run_command(
             };
             if needs_extra_password {
                 error!("Session is some but needs extra password");
-                commands::logout::cleanup().await?;
-                return Err(anyhow!("This operation requires an authenticated client"));
+                return unusable_session(&cli.command).await;
             }
             (user_id, account_type)
         }
