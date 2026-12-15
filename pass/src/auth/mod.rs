@@ -30,7 +30,7 @@ pub mod store;
 mod utils;
 pub mod web_login;
 
-pub use callbacks::{AuthEventHandler, CredentialProvider};
+pub use callbacks::{AuthEventHandler, CredentialProvider, NoCredentials};
 pub use config::{
     ClientConfig, DebugConfig, ExtraHeader, PostLoginConfig, ProxyConfig, external_app_header,
     sanitize_app_name,

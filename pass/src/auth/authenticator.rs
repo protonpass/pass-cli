@@ -87,6 +87,38 @@ impl<R: AuthRuntime> Authenticator<R> {
             .await
     }
 
+    /// Builds a [`PassClient`] from the session already persisted in the store, without logging in.
+    pub async fn resume_session(
+        &self,
+        client: muon::Client<R::Context>,
+        client_features: Arc<dyn ClientFeatures>,
+        store: Arc<RwLock<PassSessionStore>>,
+    ) -> Result<PassClient<R::Context>> {
+        let Some(session) = client.get_session(()).await else {
+            bail!("No session to resume, log in first");
+        };
+        if !session.is_authenticated().await {
+            bail!("Stored session is not authenticated, log in again");
+        }
+        let (needs_extra_password, account_type) = {
+            let store_guard = store.read();
+            (
+                store_guard.needs_extra_password(),
+                store_guard.account_type(),
+            )
+        };
+        if needs_extra_password {
+            bail!("Stored session needs the extra password, log in again");
+        }
+
+        Ok(PassClient::new(
+            client,
+            client_features,
+            account_type,
+            self.sdk.clone(),
+        ))
+    }
+
     pub async fn login_web(
         &self,
         client: muon::Client<R::Context>,
