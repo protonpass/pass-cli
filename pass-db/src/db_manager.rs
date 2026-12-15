@@ -90,10 +90,7 @@ impl Manager for EncryptedSqliteManager {
             conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
                 .map_err(|e| {
                     rusqlite::Error::SqliteFailure(
-                        rusqlite::ffi::Error {
-                            code: rusqlite::ffi::ErrorCode::DatabaseCorrupt,
-                            extended_code: 0,
-                        },
+                        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
                         Some(format!(
                             "Failed to open encrypted database: {e}. \
                              The encryption key may not match or the database may be corrupted. \

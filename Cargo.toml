@@ -14,8 +14,8 @@ resolver = "2"
 [workspace.dependencies]
 muon = { version = "7.0.0", registry = "proton", features = ["full-base", "unsealed", "other-platform"] }
 muon-test = { version = "7.0.0", registry = "proton" }
-proton-crypto = { version = "0.15.0", registry = "proton", default-features = false, features = ["rustpgp"] }
-proton-crypto-account = { version = "0.20.0", registry = "proton", default-features = false, features = ["rustpgp"] }
+proton-crypto = { version = "0.16.0", registry = "proton", default-features = false, features = ["rustpgp"] }
+proton-crypto-account = { version = "0.21.0", registry = "proton", default-features = false, features = ["rustpgp"] }
 
 proton-pass-common = {  git = "https://github.com/protonpass/proton-pass-common.git", tag = "2.4.2" }
 proton-pass-types = { git = "https://github.com/protonpass/proton-pass-common.git", tag = "2.4.2", features = ["serde"] }

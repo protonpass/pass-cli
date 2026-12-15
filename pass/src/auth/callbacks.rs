@@ -17,7 +17,7 @@
  *
  */
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 #[async_trait::async_trait]
 pub trait AuthEventHandler: Send + Sync {
@@ -35,4 +35,18 @@ pub trait AuthEventHandler: Send + Sync {
 pub trait CredentialProvider: Send + Sync {
     async fn get_extra_password(&self) -> Result<String>;
     async fn get_personal_access_token(&self) -> Result<String>;
+}
+
+/// A [`CredentialProvider`] for flows that must not ask for credentials, such as resuming a session.
+pub struct NoCredentials;
+
+#[async_trait::async_trait]
+impl CredentialProvider for NoCredentials {
+    async fn get_extra_password(&self) -> Result<String> {
+        bail!("Credentials are not available when resuming a session")
+    }
+
+    async fn get_personal_access_token(&self) -> Result<String> {
+        bail!("Credentials are not available when resuming a session")
+    }
 }
