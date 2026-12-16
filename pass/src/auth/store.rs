@@ -267,8 +267,16 @@ impl PassSessionStore {
     }
 
     pub async fn flush(&self) -> anyhow::Result<()> {
+        if !self.has_pending_changes() {
+            return Ok(());
+        }
         let _lock = self.lock_exclusive().await;
         self.flush_locked().await
+    }
+
+    fn has_pending_changes(&self) -> bool {
+        self.persisted_generation.load(Ordering::SeqCst)
+            != self.persist_generation.load(Ordering::SeqCst)
     }
 
     /// The cross-process lock, if any, must be taken before `persist_lock`.
@@ -906,6 +914,35 @@ mod tests {
         fn cross_process_lock(&self) -> Option<Arc<dyn SessionLock>> {
             Some(self.lock.clone())
         }
+    }
+
+    struct UnavailableLock {
+        attempts: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl SessionLock for UnavailableLock {
+        async fn lock_shared(&self) -> anyhow::Result<SessionLockGuard> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
+            Err(anyhow!("lock unavailable"))
+        }
+        async fn lock_exclusive(&self) -> anyhow::Result<SessionLockGuard> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
+            Err(anyhow!("lock unavailable"))
+        }
+    }
+
+    #[tokio::test]
+    async fn flush_without_changes_does_not_take_the_lock() {
+        let lock = Arc::new(UnavailableLock {
+            attempts: Default::default(),
+        });
+        let mut store = idle_store(Arc::new(MemoryStorage::default()));
+        store.cross_process_lock = Some(lock.clone());
+
+        store.flush().await.unwrap();
+
+        assert_eq!(lock.attempts.load(Ordering::SeqCst), 0);
     }
 
     /// Two stores over the same storage and lock, as two processes would see them.
