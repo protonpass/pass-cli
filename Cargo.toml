@@ -17,8 +17,8 @@ muon-test = { version = "7.0.0", registry = "proton" }
 proton-crypto = { version = "0.16.0", registry = "proton", default-features = false, features = ["rustpgp"] }
 proton-crypto-account = { version = "0.21.0", registry = "proton", default-features = false, features = ["rustpgp"] }
 
-proton-pass-common = {  git = "https://github.com/protonpass/proton-pass-common.git", tag = "2.4.2" }
-proton-pass-types = { git = "https://github.com/protonpass/proton-pass-common.git", tag = "2.4.2", features = ["serde"] }
+proton-pass-common = {  git = "https://github.com/protonpass/proton-pass-common.git", tag = "2.5.0" }
+proton-pass-types = { git = "https://github.com/protonpass/proton-pass-common.git", tag = "2.5.0", features = ["serde"] }
 
 aes-gcm = "0.11"
 anyhow = "1.0"
@@ -35,7 +35,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3.27"
 tracing = "0.1"
-uniffi = "0.32"
+uniffi = "0.33"
 tokio = { version = "1.52.3", features = ["full"] }
 uuid = { version = "1.26", features = ["v4", "js"] }
 zeroize = { version = "1.9", features = ["derive"] }

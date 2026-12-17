@@ -74,6 +74,10 @@ android-sdk-bindings-only: (_bindings "kotlin")
 # Build and strip the native library for a single Android ABI (aarch64, armv7, x86_64) into jniLibs
 android-sdk-lib abi: (_android-lib abi)
 
+# Run Android lint on the bindings staged in the aar module (catches APIs above minSdk, no jniLibs needed)
+android-sdk-lint:
+    cd {{ android_dir }} && ./gradlew :lib:lintDebug --no-configuration-cache
+
 # Package the aar from what is staged in bindings/jniLibs (CI unify step); fails if an ABI (e.g. arm64-v8a) is missing
 android-sdk-package *abis="arm64-v8a armeabi-v7a x86_64":
     #!/usr/bin/env bash
