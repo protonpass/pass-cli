@@ -5,6 +5,21 @@
 ### Other
 -->
 
+## 2.8.2 (2026-12-17)
+
+## Features :tada:
+
+- ML-DSA SSH key support
+
+## Fixes :bug:
+
+- Fix session lock issues.
+- Fix updating login item urls on the CLI not reflecting properly on other clients.
+
+## Other
+
+- Upgraded dependencies.
+
 ## 2.8.1 (2026-12-04)
 
 ## Fixes :bug:
