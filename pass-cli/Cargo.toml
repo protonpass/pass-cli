@@ -25,7 +25,7 @@ semver = "1.0"
 sha1 = "0.11"
 sha2 = "0.11"
 ssh-agent-client-rs = "1.1.5"
-ssh-agent-lib = { git = "https://github.com/sini/ssh-agent-lib.git", rev = "378a61bddef0ddfef11443ca61b70da8f4b5a21b" }
+ssh-agent-lib = { git = "https://github.com/wiktor-k/ssh-agent-lib.git", rev = "5553eaa37e4a801fddd5ad629a833326407066fd" }
 ssh-key = { version = "0.7.0", features = ["crypto", "ed25519", "rsa", "p256", "p384", "p521", "encryption", "mldsa44-ed25519"] }
 tracing-subscriber = { version = "0.3", features = ["default"] }
 urlencoding = "2.1"
